@@ -64,6 +64,11 @@ export function renderSupport(root, cleanup, ctx) {
     h('option', { value: '' }, 'Genel bir soru / cihaz seçmeden'),
     devices.map((d) => h('option', { value: d.id, selected: d.id === wanted }, `${deviceName(d)}${isOffline(d) ? ' · ulaşılamıyor' : ''}`)));
   const text = h('textarea', { class: 'input', rows: 4, maxlength: 1500, placeholder: 'Ne oluyor, ne zamandan beri ve neler denediniz? Örnek: Salon ampulü gece koptu, Yeniden bağla tuşuna bastım ama gelmedi.' });
+  // Sent here from EvrAI after a change failed twice: what went wrong is already written in.
+  try {
+    const draft = sessionStorage.getItem('evra.supportDraft');
+    if (draft) { text.value = draft; sessionStorage.removeItem('evra.supportDraft'); }
+  } catch { /* storage blocked */ }
   let savedPhone = '';
   try { savedPhone = localStorage.getItem(PHONE_KEY) || ''; } catch { /* none */ }
   const phone = h('input', { class: 'input', type: 'tel', inputmode: 'tel', autocomplete: 'tel', maxlength: 30, placeholder: '05xx xxx xx xx', value: savedPhone });

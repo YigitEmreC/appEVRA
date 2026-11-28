@@ -65,6 +65,28 @@ async function control(steps) {
 const NEVER = /\b(lock|camera|alarm_control_panel|person|device_tracker|shell_command|rest_command|python_script|hassio|pyscript|command_line|recorder|system_log)\.[a-z0-9_]+/;
 const touchesBlocked = (a) => NEVER.test(JSON.stringify(a || {}));
 
+// Second lock for automation conditions (the server fixes them first, webEVRA lib/assistant/home.js
+// fixConditions): Home Assistant refuses a condition without a type, so empty ones are dropped and
+// an obvious type ("after"/"before" → time) is filled in.
+function tidyConditions(cfg) {
+  if (!cfg || typeof cfg !== 'object') return cfg;
+  const key = 'conditions' in cfg ? 'conditions' : 'condition' in cfg ? 'condition' : null;
+  if (!key) return cfg;
+  const list = [].concat(cfg[key]).filter((c) => c != null && c !== '' && !(typeof c === 'object' && !Object.keys(c).length));
+  const fixed = list.map((c) => {
+    if (typeof c !== 'object' || c.condition) return c;
+    if (c.after || c.before || c.weekday) return { condition: 'time', ...c };
+    if (c.value_template) return { condition: 'template', ...c };
+    if (c.entity_id && (c.above != null || c.below != null)) return { condition: 'numeric_state', ...c };
+    if (c.entity_id && c.state != null) return { condition: 'state', ...c };
+    return c;
+  });
+  const out = { ...cfg };
+  delete out[key];
+  if (fixed.length) out.conditions = fixed;
+  return out;
+}
+
 // Runs one approved proposal. Returns { ok, detail } in plain words.
 export async function runProposal(p) {
   const a = p.action || {};
@@ -92,7 +114,7 @@ export async function runProposal(p) {
       case 'automation_save': {
         const id = a.automation_id || String(Date.now());
         // "Tell the phones" goes through Evra's notifications, not the Home Assistant app.
-        await b.saveAutomation(id, evraNotifyConfig(a.config) || a.config);
+        await b.saveAutomation(id, tidyConditions(evraNotifyConfig(a.config) || a.config));
         const saved = await b.fetchAutomationConfig(id);
         const ok = saved && saved.alias === a.config.alias;
         return { ok: !!ok, detail: ok ? `'${a.config.alias}' otomasyonu kaydedildi ve açık` : 'Kaydedildi ama geri okunamadı' };

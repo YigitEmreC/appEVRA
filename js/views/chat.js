@@ -310,6 +310,7 @@ function chatView(root, cleanup, prefill = '') {
           result.textContent = 'Yapılıyor…';
           puppet.set('thinking');
           const r = await runProposal(p);
+          if (!r.ok) p.tries = (p.tries || 0) + 1;
           report(r.ok ? 'done' : 'failed', r.detail);
           finish(r.ok ? 'done' : 'failed', r.detail);
           puppet.set(r.ok ? 'happy' : 'sad', r.ok ? 1300 : 2400);
@@ -325,10 +326,45 @@ function chatView(root, cleanup, prefill = '') {
         result.textContent = '';
       } else {
         buttons.replaceChildren();
-        result.replaceChildren(icon(p.status === 'done' || p.status === 'review' ? 'check' : p.status === 'failed' ? 'alert' : 'close', 14),
-          ` ${p.status === 'failed' ? 'Olmadı: ' : ''}${p.result || ''}`);
+        const ico = { done: 'check', review: 'check', failed: 'alert', retried: 'refresh' }[p.status] || 'close';
+        result.replaceChildren(icon(ico, 14), ` ${p.status === 'failed' ? 'Olmadı: ' : ''}${p.result || ''}`);
+        if (p.status === 'failed') buttons.replaceChildren(...failedButtons());
       }
     }
+    // A change that failed: first "Yeniden dene" (once more as it is, and if that fails EvrAI
+    // prepares it again, free of charge: our mistake mustn't use up the month's questions).
+    // After two failures: the support team, with what went wrong already written in.
+    function failedButtons() {
+      if ((p.tries || 1) >= 2) {
+        const help = h('button', { class: 'btn small primary', type: 'button' }, icon('sos', 14), 'Destek ekibine yaz');
+        help.addEventListener('click', () => {
+          try { sessionStorage.setItem('evra.supportDraft', `EvrAI şu değişikliği iki kez yapamadı: ${p.title}
+Hata: ${p.result || 'bilinmiyor'}`); } catch { /* storage blocked */ }
+          location.hash = '#/support';
+        });
+        return [h('p', { class: 'muted small proposal-note' }, 'İki denemede de olmadı. Destek ekibimiz bakar; bu denemeler soru hakkınızdan düşülmedi.'), help];
+      }
+      const retry = h('button', { class: 'btn small primary', type: 'button' }, icon('refresh', 14), 'Yeniden dene');
+      retry.addEventListener('click', async () => {
+        if (busy) { toast('EvrAI şu an başka bir yanıt hazırlıyor, bir saniye.', 'error'); return; }
+        retry.disabled = true;
+        result.textContent = 'Yeniden deneniyor…';
+        puppet.set('thinking');
+        const r = await runProposal(p);
+        if (r.ok) {
+          report('done', r.detail);
+          finish('done', r.detail);
+          puppet.set('happy', 1300);
+          return;
+        }
+        await report('failed', r.detail);
+        p.result = r.detail;
+        finish('retried', 'EvrAI hatayı düzeltip yeniden hazırlıyor (soru hakkınızdan düşmez)');
+        ask('Onayladığım değişiklik bir hata yüzünden olmadı (hata sonuçlarda). Aynı değişikliği hatayı düzelterek yeniden hazırla; başka bir şey ekleme.', true, false, { repair: p.id, tries: p.tries || 1 });
+      });
+      return [retry];
+    }
+
     draw();
     return card;
   }
@@ -391,7 +427,7 @@ function chatView(root, cleanup, prefill = '') {
     suggest.hidden = chat.messages.length > 0;
   }
 
-  async function ask(text, isRetry = false, byVoice = false) {
+  async function ask(text, isRetry = false, byVoice = false, repair = null) {
     text = String(text || '').trim();
     if (!text || busy) return;
     if (!isRetry) add({ role: 'user', text });
@@ -410,7 +446,7 @@ function chatView(root, cleanup, prefill = '') {
       const home = await homeContext();
       const res = await fetch(`${base}/chat`, {
         method: 'POST', headers: authHeaders(),
-        body: JSON.stringify({ session: chat.session, message: text, home, lang: getLang() }),
+        body: JSON.stringify({ session: chat.session, message: text, home, lang: getLang(), ...(repair ? { repair: repair.repair } : {}) }),
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -420,7 +456,8 @@ function chatView(root, cleanup, prefill = '') {
       }
       if (j.usage) showUsage(j.usage);
       if (alive) {
-        const reply = { role: 'assistant', text: j.reply, proposals: (j.proposals || []).map((p) => ({ ...p, status: 'pending' })) };
+        // A repaired change remembers how many times it already failed.
+        const reply = { role: 'assistant', text: j.reply, proposals: (j.proposals || []).map((p) => ({ ...p, status: 'pending', ...(repair ? { tries: repair.tries } : {}) })) };
         add(reply);
         puppet.say(reply.proposals.length ? 'Hazırladım; onayınızı bekliyorum.' : '', 3200);
         if (loadSettings().speakReplies || byVoice) speakMessage(reply); // asked by voice: answered by voice
