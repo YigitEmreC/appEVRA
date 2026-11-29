@@ -187,7 +187,7 @@ const PRODUCT_NOTES = {
   'water-valve': ['Vana kolunun motoru ana vanaya sıkıca oturmalı; bağlantı gelse de vana dönmüyorsa kelepçeyi kontrol edin.'],
 };
 
-function kindOfLink(d, p) {
+export function kindOfLink(d, p) {
   const ids = (d.identifiers || []).map((i) => i[0]);
   if (ids.includes('zha')) return 'zigbee';
   if (ids.includes('matter') && p?.id === 'lock') return 'thread';
@@ -199,7 +199,7 @@ function kindOfLink(d, p) {
   return 'wifi';
 }
 
-function powerOf(d, p) {
+export function powerOf(d, p) {
   if (p && POWER_OF[p.id]) return POWER_OF[p.id];
   // Not one of ours: a battery entity says it runs on batteries.
   const battery = deviceEntities(d.id).some((e) => /battery/.test(e.entity_id) || e.original_device_class === 'battery' || e.device_class === 'battery');
@@ -229,7 +229,7 @@ export function tipsFor(d, p = productForDevice(d)) {
   } else if (link === 'zigbee') {
     tips.push(ZIGBEE_ROUTERS.has(p?.id)
       ? 'Bu cihaz Zigbee ağını da güçlendirir: o koptuğunda yakınındaki pilli sensörler de kopabilir, önce bunu geri getirin.'
-      : 'Merkezden uzaksa araya bir Zigbee priz koymak ağı güçlendirir.');
+      : 'Düğmesine basınca geri geliyorsa pili ve kendisi sağlamdır; merkeze sinyali zayıf kalıyordur. Sensörle merkezin arasına bir Zigbee priz koymak ağı güçlendirir ve kopmaları bitirir; Destek sekmesinden bize yazın.');
     tips.push('Hâlâ gelmiyorsa cihazı kaldırıp yeniden eşleştirin (Cihazı kaldır → Cihaz ekle).');
   } else if (link === 'cloud') {
     const app = CLOUD_APP[p?.integration];

@@ -101,3 +101,5 @@ export const changePassword = (currentPassword, newPassword) => api('POST', '/me
 // Admins and app access are managed in the website's database (evra_app_access), not in the app.
 // The Destek tab: a support request, e-mailed to Evra support by the website (webEVRA lib/app-support.js).
 export const sendSupport = (request) => api('POST', '/support', request);
+// The home's health report for Evra's admin panel (js/home-report.js; webEVRA lib/home-reports.js).
+export const sendHomeReport = (report) => api('POST', '/homes/report', report);

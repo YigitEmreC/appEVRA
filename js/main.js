@@ -28,6 +28,7 @@ import { renderAuthGate } from './views/auth-gate.js';
 import { member, memberHome, canUseAssistant, onAccount, refreshMember, plansUrl, websiteOrigin } from './account.js';
 import { showHere, refreshPush } from './push.js';
 import { watchForUpdates } from './updates.js';
+import { startHomeReports } from './home-report.js';
 
 // Every part of Evra has loaded (js/boot.js stops waiting).
 document.documentElement.dataset.evraStarted = '1';
@@ -352,6 +353,8 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
 }
 // Reload by itself after an update, when nobody is using the screen (wall panels).
 watchForUpdates();
+// The home's health report for Evra's admin panel (js/home-report.js).
+startHomeReports();
 // Once per visit, after connecting: make sure this device's notifications still reach it.
 let pushChecked = false;
 store.onStatus((s) => {

@@ -600,6 +600,12 @@ export function createLiveBackend(hassUrl) {
       }
       return e.entity_id;
     },
+    // Zigbee (ZHA): every device's signal (lqi, rssi), last seen and whether it carries the network.
+    async zhaDevices() { return (await send({ type: 'zha/devices' }, 20000)) || []; },
+    async zigbeeChannel() {
+      const r = await send({ type: 'zha/network/settings' }, 10000);
+      return r?.settings?.network_info?.channel ?? null;
+    },
     // Home Assistant's log (Settings › System › Logs): errors and warnings, newest first.
     async systemLog() { return (await send({ type: 'system_log/list' })) || []; },
     // A phone registered just now gets its notify entity when the integration (re)loads.
