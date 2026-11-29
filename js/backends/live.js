@@ -15,6 +15,21 @@ function writeJson(storage, key, value) {
   try { storage.setItem(key, JSON.stringify(value)); } catch { /* storage blocked */ }
 }
 
+
+// The home network to scan, from Home Assistant's own network settings: 192.168.1.0/24.
+// Very large networks are narrowed to the 256 addresses around the Pi, so a scan stays quick.
+function homeSubnet(net) {
+  const adapters = net?.adapters || [];
+  const a = adapters.find((x) => x.default && x.ipv4?.length) || adapters.find((x) => x.enabled && x.ipv4?.length);
+  const v4 = a?.ipv4?.[0];
+  if (!v4?.address) return null;
+  const prefix = Math.max(24, Number(v4.network_prefix) || 24);
+  const n = v4.address.split('.').reduce((acc, x) => (acc << 8) + Number(x), 0) >>> 0;
+  const mask = prefix === 32 ? 0xffffffff : (0xffffffff << (32 - prefix)) >>> 0;
+  const base = (n & mask) >>> 0;
+  return `${[24, 16, 8, 0].map((sh) => (base >>> sh) & 255).join('.')}/${prefix}`;
+}
+
 export function signOut() {
   try { localStorage.removeItem(TOKENS_KEY); } catch { /* storage blocked */ }
 }
@@ -599,6 +614,122 @@ export function createLiveBackend(hassUrl) {
         try { await rest('POST', `config/config_entries/entry/${e.config_entry_id}/reload`); } catch { /* Home Assistant reloads it by itself in 30 s */ }
       }
       return e.entity_id;
+    },
+    // ---- ad blocking for the whole home: AdGuard Home on the Pi (js/views/adblock.js) ----
+    // The add-on (Home Assistant Community Add-ons, slug a0d7b954_adguard) answers the home's DNS;
+    // Home Assistant's AdGuard integration gives the on/off switch and the counts.
+    async adblockStatus() {
+      const api = (endpoint) => send({ type: 'supervisor/api', endpoint, method: 'get' }, 20000);
+      let addon = null, supervisor = true;
+      try { addon = await api('/addons/a0d7b954_adguard/info'); } catch (e) {
+        if (/not.*found|unknown|404/i.test(e.message)) addon = null; else supervisor = false;
+      }
+      const all = await send({ type: 'config_entries/get' });
+      const entry = (all || []).find((x) => x.domain === 'adguard') || null;
+      const reg = entry ? (await send({ type: 'config/entity_registry/list' })).filter((x) => x.platform === 'adguard') : [];
+      const find = (re, d) => reg.find((x) => x.entity_id.startsWith(`${d}.`) && re.test(`${x.unique_id} ${x.entity_id}`))?.entity_id || null;
+      const net = await send({ type: 'network' }).catch(() => null);
+      const a = (net?.adapters || []).find((x) => x.default && x.ipv4?.length) || (net?.adapters || []).find((x) => x.ipv4?.length);
+      return {
+        supervisor,
+        installed: Boolean(addon && addon.version),
+        running: addon?.state === 'started',
+        entry: Boolean(entry),
+        protection: find(/protection/, 'switch'),
+        blocked: find(/blocked(?!_ratio|_percentage)|ads_blocked/, 'sensor'),
+        ratio: find(/ratio|percentage/, 'sensor'),
+        queries: find(/dns_queries(?!_blocked)/, 'sensor'),
+        ip: a?.ipv4?.[0]?.address || null,
+      };
+    },
+    async setUpAdblock() {
+      const post = (endpoint, timeout = 600000) => send({ type: 'supervisor/api', endpoint, method: 'post' }, timeout);
+      let st = await this.adblockStatus();
+      if (!st.supervisor) throw new Error('Bu yalnızca Ana Sistemde (Home Assistant OS) çalışır');
+      if (!st.installed) await post('/store/addons/a0d7b954_adguard/install');
+      if (!st.running) {
+        await post('/addons/a0d7b954_adguard/start', 120000);
+      }
+      // Home Assistant finds the add-on by itself and asks to add the integration: say yes.
+      for (let i = 0; i < 20 && !(await this.adblockStatus()).entry; i++) {
+        const flows = await send({ type: 'config_entries/flow/progress' }).catch(() => []);
+        const f = (flows || []).find((x) => x.handler === 'adguard');
+        if (f) { try { await rest('POST', `config/config_entries/flow/${f.flow_id}`, {}); } catch { /* next round */ } }
+        await new Promise((r) => setTimeout(r, 3000));
+      }
+      st = await this.adblockStatus();
+      if (!st.entry) throw new Error('AdGuard çalışıyor ama Home Assistant ona henüz bağlanmadı; Ayarlar → Cihazlar ve hizmetler’de "Keşfedildi" altındaki AdGuard’ı onaylayın');
+      return st;
+    },
+
+    // ---- who is home: phones on the home Wi-Fi (js/presence.js) ----
+    // Home Assistant's network scanner (nmap_tracker) looks for the phones on the home network
+    // every few minutes; a phone on the Wi-Fi is "home", gone for 10 minutes is "away". Each
+    // phone belongs to a person (Home Assistant's person.*), which automations use.
+    async presenceEntry() {
+      const all = await send({ type: 'config_entries/get' });
+      return (all || []).find((e) => e.domain === 'nmap_tracker') || null;
+    },
+    async setUpPresence() {
+      // A form's fields with their defaults, and ours on top (only the fields the form has).
+      const fill = (schema, mine) => Object.fromEntries((schema || []).flatMap((f) => (
+        f.name in mine ? [[f.name, mine[f.name]]] : 'default' in f ? [[f.name, f.default]] : [])));
+      let entry = await this.presenceEntry();
+      if (!entry) {
+        const hosts = homeSubnet(await send({ type: 'network' }).catch(() => null));
+        if (!hosts) throw new Error('Ev ağının adresi bulunamadı');
+        const flow = await rest('POST', 'config/config_entries/flow', { handler: 'nmap_tracker', show_advanced_options: false });
+        if (flow.type === 'abort') throw new Error(`Home Assistant: ${flow.reason}`);
+        const done = await rest('POST', `config/config_entries/flow/${flow.flow_id}`, fill(flow.data_schema, { hosts }));
+        if (done.type !== 'create_entry') {
+          try { await rest('DELETE', `config/config_entries/flow/${flow.flow_id}`); } catch { /* it times out */ }
+          throw new Error(done.errors ? Object.values(done.errors).join(', ') : 'ağ tarayıcısı kurulamadı');
+        }
+        entry = await this.presenceEntry();
+      }
+      // Away only after 10 minutes without the phone: a sleeping iPhone drops off the Wi-Fi now and then.
+      try {
+        const o = await rest('POST', 'config/config_entries/options/flow', { handler: entry.entry_id });
+        if (o.type === 'form') await rest('POST', `config/config_entries/options/flow/${o.flow_id}`, fill(o.data_schema, { consider_home: 600 }));
+      } catch { /* the default (3 minutes) works too */ }
+      return entry;
+    },
+    // The devices the scanner has seen, newest first, and the people.
+    async presenceCandidates() {
+      const [reg, people] = await Promise.all([send({ type: 'config/entity_registry/list' }), send({ type: 'person/list' })]);
+      const trackers = (reg || []).filter((e) => e.platform === 'nmap_tracker' && e.entity_id.startsWith('device_tracker.'))
+        .map((e) => ({ entity_id: e.entity_id, name: e.name || e.original_name || '', mac: e.unique_id || '', disabled: Boolean(e.disabled_by), created: e.created_at ? e.created_at * 1000 : null }))
+        .sort((a, b) => (b.created || 0) - (a.created || 0));
+      return { trackers, people: people?.storage || [] };
+    },
+    // Gives a phone to a person ({ id } of an existing one, or { name } for a new one).
+    async assignPhone(trackerId, person) {
+      const e = (await send({ type: 'config/entity_registry/list' })).find((x) => x.entity_id === trackerId);
+      if (e?.disabled_by) await send({ type: 'config/entity_registry/update', entity_id: trackerId, disabled_by: null });
+      const { storage = [] } = await send({ type: 'person/list' });
+      for (const p of storage) {
+        if (p.id !== person.id && (p.device_trackers || []).includes(trackerId)) {
+          await send({ type: 'person/update', person_id: p.id, device_trackers: p.device_trackers.filter((t) => t !== trackerId) });
+        }
+      }
+      const mine = storage.find((p) => p.id === person.id);
+      if (mine) await send({ type: 'person/update', person_id: mine.id, device_trackers: [...new Set([...(mine.device_trackers || []), trackerId])] });
+      else await send({ type: 'person/create', name: String(person.name || '').trim() || 'Kişi', device_trackers: [trackerId] });
+      // A switched-on scanner entity comes alive when the scanner reloads.
+      const entry = await this.presenceEntry();
+      if (entry && e?.disabled_by) { try { await rest('POST', `config/config_entries/entry/${entry.entry_id}/reload`); } catch { /* reloads by itself */ } }
+    },
+    async unassignPhone(trackerId) {
+      const { storage = [] } = await send({ type: 'person/list' });
+      for (const p of storage) {
+        if ((p.device_trackers || []).includes(trackerId)) {
+          await send({ type: 'person/update', person_id: p.id, device_trackers: p.device_trackers.filter((t) => t !== trackerId) });
+        }
+      }
+    },
+    async rescanPresence() {
+      const entry = await this.presenceEntry();
+      if (entry) await rest('POST', `config/config_entries/entry/${entry.entry_id}/reload`);
     },
     // Zigbee (ZHA): every device's signal (lqi, rssi), last seen and whether it carries the network.
     async zhaDevices() { return (await send({ type: 'zha/devices' }, 20000)) || []; },

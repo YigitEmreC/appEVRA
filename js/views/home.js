@@ -12,6 +12,7 @@ import { member, canUseAssistant, onAccount, plansUrl } from '../account.js';
 import { homeModel } from '../home-model.js';
 import { offlineBanner } from '../device-health.js';
 import { roomsByFloor } from '../rooms.js';
+import { whoIsHomeText } from '../presence.js';
 
 // Home follows the person's layout (js/custom.js). In edit mode everything
 // here can be dragged and hidden on the screen itself: the sections, the quick
@@ -392,6 +393,17 @@ function hero(roomId, cleanup, ind, editing) {
     el.append(row);
     arrangeable(row, 'indicators', { whole: true, all: allIds });
   }
+  // Who is home (phones on the home Wi-Fi, js/presence.js); hidden until a phone is set up.
+  const people = h('p', { class: 'hero-people', hidden: true }, icon('home', 14), h('span'));
+  const drawPeople = () => {
+    const text = whoIsHomeText();
+    people.hidden = !text;
+    if (text) people.lastChild.textContent = text;
+  };
+  drawPeople();
+  const peopleTick = setInterval(() => { if (!document.hidden) drawPeople(); }, 5000);
+  cleanup.push(() => clearInterval(peopleTick));
+  el.append(people);
   return el;
 }
 

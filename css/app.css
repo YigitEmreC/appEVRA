@@ -2497,3 +2497,50 @@ button.support-opt { font: inherit; text-align: left; cursor: pointer; width: 10
 .pi-temp-verdict.bad { background: rgb(230 80 70 / 0.18); color: #e65046; }
 .pi-temp-chart .chart { width: 100%; height: auto; }
 .pi-temp-head[hidden], .pi-temp-verdict:empty { display: none; }
+
+/* Evde kim var (js/presence.js): Settings card and the line on Home */
+.hero-people { display: inline-flex; align-items: center; gap: 6px; margin: 10px 0 0; font-size: 13px; font-weight: 600; color: var(--muted); }
+.presence-people { display: grid; gap: 8px; margin: 6px 0 4px; }
+.presence-person { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border-radius: 12px; background: var(--card-2); }
+.presence-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); opacity: .5; flex: none; }
+.presence-dot.home { background: #3ec882; opacity: 1; box-shadow: 0 0 0 4px rgb(62 200 130 / .18); }
+.presence-who { display: grid; min-width: 0; flex: 1 1 140px; }
+.presence-who strong { display: inline-flex; align-items: center; gap: 6px; }
+.presence-phones { display: flex; flex-wrap: wrap; gap: 6px; }
+.presence-phone { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 8px; border-radius: 999px; border: 1px solid var(--line); font-size: 12px; }
+.presence-phone .icon-btn { width: 24px; height: 24px; }
+.presence-sub { margin: 16px 0 4px; font-size: 15px; }
+.presence-free { display: grid; gap: 6px; margin: 8px 0; max-height: 420px; overflow-y: auto; }
+.presence-free-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); }
+.presence-free-row .select { flex: 0 1 190px; min-width: 140px; }
+.presence-new { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: rgb(62 200 130 / .18); color: #3ec882; }
+
+/* Scene editor: every kind of device, device by device (js/views/scene-editor.js) */
+.scene-value { display: grid; gap: 8px; min-width: 0; }
+.scene-row-label { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.scene-row.missing .scene-row-label { opacity: .75; }
+.scene-missing-tag { font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: var(--card-2); color: var(--muted); text-decoration: none; }
+.scene-missing-tag:hover { color: var(--accent); }
+.scene-absent { margin-top: 12px; }
+.scene-absent > summary { cursor: pointer; font-weight: 650; color: var(--muted); }
+.scene-devs { display: grid; gap: 14px; }
+.scene-dev-group h4 { margin: 0 0 6px; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.scene-dev { display: grid; gap: 8px; padding: 10px 12px; border-radius: 12px; background: var(--card-2); margin-bottom: 6px; }
+.scene-dev.skipped { opacity: .6; }
+.scene-dev-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.scene-dev-head strong { flex: 1 1 140px; min-width: 0; }
+.scene-dev-head .select { flex: 0 1 260px; min-width: 160px; }
+.scene-missing-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 8px 0 0; }
+.scene-missing-line a { margin-left: auto; font-weight: 650; }
+
+/* Settings in four tabs (js/views/settings.js) */
+.settings-tabs { display: flex; width: 100%; max-width: 640px; margin: 0 0 18px; }
+.settings-tabs a { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 10px 8px; border-radius: 10px; font-weight: 650; font-size: 14px; color: var(--muted); text-decoration: none; }
+.settings-tabs a.active { background: var(--card); color: var(--text); box-shadow: 0 1px 3px rgb(0 0 0 / .15); }
+@media (max-width: 520px) { .settings-tabs a { flex-direction: column; gap: 2px; font-size: 12px; padding: 8px 4px; } }
+.setting-link { display: flex; align-items: center; gap: 10px; padding: 12px 0 2px; font-weight: 650; color: inherit; text-decoration: none; }
+.setting-link span { flex: 1; }
+.adblock-stats { margin: 6px 0 0; }
+.adblock-help { margin-top: 12px; }
+.adblock-help > summary { cursor: pointer; font-weight: 650; }
+.adblock-help ol { margin: 8px 0; padding-left: 20px; display: grid; gap: 4px; font-size: 14px; }

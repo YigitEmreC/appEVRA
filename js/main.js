@@ -29,6 +29,7 @@ import { member, memberHome, canUseAssistant, onAccount, refreshMember, plansUrl
 import { showHere, refreshPush } from './push.js';
 import { watchForUpdates } from './updates.js';
 import { startHomeReports } from './home-report.js';
+import { initKeepAwake } from './screen.js';
 
 // Every part of Evra has loaded (js/boot.js stops waiting).
 document.documentElement.dataset.evraStarted = '1';
@@ -228,7 +229,7 @@ onAccount(() => {
   if (!!member() !== signedIn) {
     signedIn = !!member();
     lastHome = memberHome()?.url || null;
-    if (signedIn) { if (!location.hash || location.hash === '#/settings') location.hash = '#/home'; showApp(); } else showGate();
+    if (signedIn) { if (!location.hash || location.hash === '#/settings') location.hash = `#/${loadSettings().startPage || 'home'}`; showApp(); } else showGate();
     return;
   }
   if (assistantBlocked() !== lastBlocked) { lastBlocked = assistantBlocked(); buildNav(); }
@@ -301,7 +302,7 @@ window.addEventListener('scroll', onScroll, { passive: true });
 function route(opts) {
   if (!member()) return; // the welcome screen is up
   const keepScroll = opts?.keepScroll ? window.scrollY : null;
-  const raw = location.hash.replace(/^#\/?/, '') || 'home';
+  const raw = location.hash.replace(/^#\/?/, '') || loadSettings().startPage || 'home';
   const [path, qs] = raw.split('?');
   const [id, ...params] = path.split('/').filter(Boolean);
   const view = VIEWS.find((v) => v.id === id) || VIEWS[0];
@@ -355,6 +356,8 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
 watchForUpdates();
 // The home's health report for Evra's admin panel (js/home-report.js).
 startHomeReports();
+// Wall panels: the screen stays on while Evra is open, when chosen in Settings (js/screen.js).
+initKeepAwake();
 // Once per visit, after connecting: make sure this device's notifications still reach it.
 let pushChecked = false;
 store.onStatus((s) => {

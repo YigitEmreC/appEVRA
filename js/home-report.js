@@ -49,7 +49,10 @@ async function buildReport() {
   const b = store.backend;
   const slow = await slowParts(b);
   const zhaBy = new Map((slow.zha || []).map((z) => [z.device_reg_id, z]));
-  const devices = userDevices().map((d) => {
+  // Phones and tablets (the Home Assistant app on them) aren't home devices: their battery and
+  // connection come and go with the person, so they stay out of the report.
+  const isPhone = (d) => (d.identifiers || []).some((i) => i[0] === 'mobile_app');
+  const devices = userDevices().filter((d) => !isPhone(d)).map((d) => {
     const p = productForDevice(d);
     const z = zhaBy.get(d.id);
     const since = offlineSince(d);

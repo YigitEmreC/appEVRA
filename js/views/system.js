@@ -274,6 +274,22 @@ function demoTempRows(start, end) {
   return rows;
 }
 
+// The sensor reports every minute, a tenth of a degree up and down: averaged into buckets
+// (5 min for 6 hours, 15 min for a day, 1 hour for a week) the chart shows the real trend.
+function smooth(rows, hours) {
+  const size = (hours <= 6 ? 5 : hours <= 24 ? 15 : 60) * 60 * 1000;
+  const buckets = new Map();
+  for (const [t, v] of rows) {
+    const n = parseFloat(v);
+    if (!Number.isFinite(n)) continue;
+    const k = Math.floor(Date.parse(t) / size) * size;
+    const b = buckets.get(k) || { sum: 0, n: 0 };
+    b.sum += n; b.n += 1;
+    buckets.set(k, b);
+  }
+  return [...buckets].sort((a, b) => a[0] - b[0]).map(([k, b]) => [new Date(k).toISOString(), (b.sum / b.n).toFixed(2)]);
+}
+
 export function piTempCard(cleanup) {
   const now = h('strong', { class: 'pi-temp-now' }, '–');
   const verdict = h('span', { class: 'pi-temp-verdict' });
@@ -307,7 +323,7 @@ export function piTempCard(cleanup) {
     }
     if (!alive) return;
     if (demo()) showNow(rows.at(-1)?.[1]);
-    body.replaceChildren(lineChart({ series: [{ rows, cls: 'c-temp' }], start, end, unit: '°C', band: { min: 30, max: 70 }, height: 150 }));
+    body.replaceChildren(lineChart({ series: [{ rows: smooth(rows, range.hours), cls: 'c-temp' }], start, end, unit: '°C', band: { min: 30, max: 70 }, height: 150 }));
   }
 
   const drawTabs = () => tabs.replaceChildren(...TEMP_RANGES.map((r) => h('button', {

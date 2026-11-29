@@ -14,8 +14,11 @@ import { updatesCard, systemCard, piTempCard } from './system.js';
 import { wakeAvailable } from '../wake.js';
 import { getLang, setLang } from '../i18n.js';
 import { accountsUrl, useAccountsServer, WEBSITE_ACCOUNTS, LOCAL_ACCOUNTS, member, memberHome, canUseAssistant } from '../account.js';
+import { presenceCard } from '../presence.js';
+import { adblockCard } from './adblock.js';
+import { canKeepAwake } from '../screen.js';
 
-export function renderSettings(root, cleanup, { reconnect }) {
+export function renderSettings(root, cleanup, { reconnect, query }) {
   const settings = loadSettings();
 
   // ---- connection -------------------------------------------------------
@@ -141,37 +144,69 @@ export function renderSettings(root, cleanup, { reconnect }) {
       const s = states[i];
       const v = numVal(s);
       return h('li', null, icon('battery', 18), h('span', null, b.name),
-        h('strong', { class: v != null && v < 20 ? 'low' : '' }, isAvailable(s) ? `${num(s, 0)}%` : 'offline'));
+        h('strong', { class: v != null && v < 20 ? 'low' : '' }, isAvailable(s) ? `${num(s, 0)}%` : 'ulaşılamıyor'));
     }));
   }));
 
-  root.append(
-    h('div', { class: 'shortcut-row' },
-      h('a', { class: 'shortcut', href: '#/energy' }, icon('chart', 20), h('span', null, 'Enerji ve iklim'), icon('right', 16)),
-      h('a', { class: 'shortcut', href: '#/remotes' }, icon('remote', 20), h('span', null, 'Kumandalar'), icon('right', 16)),
-      h('a', { class: 'shortcut', href: '#/devices?tab=rooms' }, icon('rooms', 20), h('span', null, 'Odalar'), icon('right', 16)),
-      h('a', { class: 'shortcut', href: '#/notifications' }, icon('bell', 20), h('span', null, 'Bildirimler'), icon('right', 16)),
-      h('a', { class: 'shortcut', href: '#/support' }, icon('sos', 20), h('span', null, 'Destek'), icon('right', 16))),
-    card({ title: 'Evra hesabı', iconName: 'person', className: 'account-card' }, accountPanel(cleanup), accountsServerField()),
-    card({ title: 'Bağlantı', iconName: 'home' }, statusLine, homeNote, modeTabs, urlField, liveHelp, h('div', { class: 'btn-row' }, connectBtn, signOutBtn)),
-    updatesCard(cleanup),
-    systemCard(),
-    piTempCard(cleanup),
-    locationCard(cleanup),
-    backupCard(),
-    lookCard(),
-    card({ title: 'Tercihler', iconName: 'gear' },
-      settingRow('Dil', 'Uygulamanın dili. Bu cihazda saklanır; varsayılan Türkçe.', langTabs),
-      settingRow('Görünüm', 'Otomatik, bu cihazın açık/koyu ayarını izler.', themeTabs),
-      settingRow('Geliştirici modu', 'Teknik ayrıntıları gösterir: varlık listeleri, model ve yazılım numaraları, JSON düzenleme ve örnek ev araçları.', devSwitch),
-      settingRow('Hafif mod', `Bulanıklık ve hareketli arka planı kapatır; duvar paneli gibi yavaş cihazlar akıcı kalır. Otomatik: bu cihazda şu an ${liteWanted() ? 'açık' : 'kapalı'}.`, liteTabs),
-      wakeSwitch ? settingRow('"Hey EvrAI" ile uyandır', 'Elleriniz doluyken: "Hey EvrAI" deyin, sonra sorunuzu sorun. Açıkken bu cihaz ortamı dinler ve ses, tarayıcının ses tanıma hizmetine (Google) gider; yalnızca duvar paneli gibi sabit cihazlarda açın. Uygulama arka plandayken dinlemez.', wakeSwitch) : null,
-      price),
-    demoCard,
-    card({ title: 'Sensör pilleri', iconName: 'battery' }, batteryList),
-    legalCard(),
-    h('p', { class: 'muted small about' }, 'Evra · Home Assistant üzerinde çalışır', h('span', { class: 'dev-only' }, ' · ürün listesi js/catalog.js içinde')),
-  );
+  // ---- more preferences: start page, keep the screen on ------------------------------------
+  const startSel = h('select', { class: 'select', 'aria-label': 'Açılış sayfası' },
+    [['home', 'Ana sayfa'], ['devices', 'Cihazlar'], ['scenes', 'Sahneler'], ['automations', 'Otomasyonlar'], ['energy', 'Enerji'], ['remotes', 'Kumandalar'], ['chat', 'EvrAI']]
+      .map(([v, l]) => h('option', { value: v, selected: (settings.startPage || 'home') === v }, l)));
+  startSel.addEventListener('change', () => { setPrefs({ startPage: startSel.value }); toast('Uygulama bundan sonra bu sayfayla açılır'); });
+  const awakeSwitch = canKeepAwake() ? toggle('Ekranı açık tut', (on) => { setPrefs({ keepAwake: on }); toast(on ? 'Evra açıkken ekran kapanmaz' : 'Ekran kendi ayarına göre kapanır'); }) : null;
+  awakeSwitch?.set(settings.keepAwake === true);
+
+  // ---- the page, in four tabs -------------------------------------------------------------
+  // Genel: how the app looks and behaves on this device. Ev: the home's people, places and
+  // extras. Ana Sistem: the Pi (connection, updates, restart, temperature, backups). Hesap:
+  // the Evra account, support and the legal texts.
+  const TABS = [['general', 'Genel', 'gear'], ['home', 'Ev', 'home'], ['system', 'Ana Sistem', 'cpu'], ['account', 'Hesap', 'person']];
+  const tab = TABS.some(([id]) => id === query?.get('tab')) ? query.get('tab') : 'general';
+  const tabBar = h('div', { class: 'segmented settings-tabs', role: 'tablist', 'aria-label': 'Ayar bölümleri' },
+    TABS.map(([id, label, ic]) => h('a', { role: 'tab', href: `#/settings?tab=${id}`, 'aria-selected': String(tab === id), class: tab === id ? 'active' : '' }, icon(ic, 16), label)));
+
+  const sections = {
+    general: () => [
+      card({ title: 'Görünüm', iconName: 'palette' },
+        settingRow('Dil', 'Uygulamanın dili. Bu cihazda saklanır; varsayılan Türkçe.', langTabs),
+        settingRow('Açık / koyu', 'Otomatik, bu cihazın açık/koyu ayarını izler.', themeTabs),
+        settingRow('Hafif mod', `Bulanıklık ve hareketli arka planı kapatır; duvar paneli gibi yavaş cihazlar akıcı kalır. Otomatik: bu cihazda şu an ${liteWanted() ? 'açık' : 'kapalı'}.`, liteTabs)),
+      lookCard(),
+      card({ title: 'Bu cihaz', iconName: 'tablet' },
+        settingRow('Açılış sayfası', 'Uygulama açılınca ilk görünen sayfa.', startSel),
+        awakeSwitch ? settingRow('Ekranı açık tut', 'Duvar ekranı için: Evra açıkken ekran kararmaz. Telefonda pili daha çabuk bitirir.', awakeSwitch) : null,
+        wakeSwitch ? settingRow('"Hey EvrAI" ile uyandır', 'Elleriniz doluyken: "Hey EvrAI" deyin, sonra sorunuzu sorun. Açıkken bu cihaz ortamı dinler ve ses, tarayıcının ses tanıma hizmetine (Google) gider; yalnızca duvar paneli gibi sabit cihazlarda açın. Uygulama arka plandayken dinlemez.', wakeSwitch) : null,
+        h('a', { class: 'setting-link', href: '#/notifications' }, icon('bell', 18), h('span', null, 'Bildirimler'), icon('right', 16))),
+    ],
+    home: () => [
+      h('div', { class: 'shortcut-row' },
+        h('a', { class: 'shortcut', href: '#/devices?tab=rooms' }, icon('rooms', 20), h('span', null, 'Odalar'), icon('right', 16)),
+        h('a', { class: 'shortcut', href: '#/energy' }, icon('chart', 20), h('span', null, 'Enerji ve iklim'), icon('right', 16)),
+        h('a', { class: 'shortcut', href: '#/remotes' }, icon('remote', 20), h('span', null, 'Kumandalar'), icon('right', 16))),
+      presenceCard(cleanup),
+      adblockCard(cleanup),
+      locationCard(cleanup),
+      card({ title: 'Elektrik tarifesi', iconName: 'bolt' }, price),
+      card({ title: 'Sensör pilleri', iconName: 'battery' }, batteryList),
+      demoCard,
+    ],
+    system: () => [
+      card({ title: 'Bağlantı', iconName: 'home' }, statusLine, homeNote, modeTabs, urlField, liveHelp, h('div', { class: 'btn-row' }, connectBtn, signOutBtn)),
+      updatesCard(cleanup),
+      systemCard(),
+      piTempCard(cleanup),
+      backupCard(),
+    ],
+    account: () => [
+      card({ title: 'Evra hesabı', iconName: 'person', className: 'account-card' }, accountPanel(cleanup), accountsServerField()),
+      h('a', { class: 'shortcut', href: '#/support' }, icon('sos', 20), h('span', null, 'Destek'), icon('right', 16)),
+      legalCard(),
+      card({ title: 'Gelişmiş', iconName: 'gear' },
+        settingRow('Geliştirici modu', 'Teknik ayrıntıları gösterir: varlık listeleri, model ve yazılım numaraları, JSON düzenleme ve örnek ev araçları.', devSwitch)),
+      h('p', { class: 'muted small about' }, 'Evra · Home Assistant üzerinde çalışır', h('span', { class: 'dev-only' }, ' · ürün listesi js/catalog.js içinde')),
+    ],
+  };
+  root.append(tabBar, ...sections[tab]().filter(Boolean));
 }
 
 // Gizlilik ve koşullar: the legal texts (js/legal.js) and the assistant consent,
@@ -247,7 +282,7 @@ function lookCard() {
       h('span', { class: 'cz-preview-card', style: { background: m.card } }, [p.p.sky, p.p.splash, p.p.seawash].map((col) => h('i', { style: { background: col } })))),
     h('span', { class: 'cz-palette-name' }, active ? icon('check', 14) : null, p.name));
   }));
-  return card({ title: 'Görünüm ve yerleşim', iconName: 'palette' },
+  return card({ title: 'Tema ve yerleşim', iconName: 'sparkle' },
     h('p', { class: 'muted small' }, 'Kullanmak için bir temaya dokunun. Hareketli temaların arkasında Evra web sitesindeki gibi efektler var. Sağ üstteki palet düğmesi bunların hepsini her ekrandan açar.'),
     themes,
     h('div', { class: 'look-actions' },

@@ -7,6 +7,7 @@ import { h, toast, isDev, setPrefs } from '../util.js';
 import { icon } from '../icons.js';
 import { card } from '../components.js';
 import { notifyActions } from '../notify-links.js';
+import { people } from '../presence.js';
 
 // notify.notify (the Home Assistant app), or notify.send_message to the devices
 // registered from Evra (any other send_message target is an ordinary action).
@@ -153,6 +154,16 @@ export function fromConfig(cfg) {
       const type = t.trigger || t.platform;
       const extra = extras(t, KNOWN.trigger);
       if (forMinutes(t.for) === null) return null;
+      // Someone comes home / leaves (js/presence.js): a person, or everyone (zone.home counts who is home).
+      const ent = single(t.entity_id);
+      if (type === 'state' && ent?.startsWith('person.') && !t.for && !t.attribute && ((t.to === 'home' && t.from == null) || (t.from === 'home' && t.to == null))) {
+        state.triggers.push({ type: 'presence', who: ent, move: t.to === 'home' ? 'arrive' : 'leave', extra });
+        continue;
+      }
+      if (type === 'numeric_state' && ent === 'zone.home' && !t.for && ((Number(t.above) === 0 && t.below == null) || (Number(t.below) === 1 && t.above == null))) {
+        state.triggers.push({ type: 'presence', who: '__all', move: t.above != null ? 'arrive' : 'leave', extra });
+        continue;
+      }
       if (type === 'state' && single(t.entity_id) && !t.attribute) state.triggers.push({ type: 'state', entity_id: single(t.entity_id), to: t.to ?? '', from: t.from, forMin: forMinutes(t.for), extra });
       else if (type === 'numeric_state' && single(t.entity_id) && !t.attribute && (t.above == null || t.below == null)) state.triggers.push({ type: 'numeric', entity_id: single(t.entity_id), direction: t.above != null ? 'above' : 'below', value: t.above ?? t.below, forMin: forMinutes(t.for), extra });
       else if (type === 'time' && single(t.at) && /^\d\d:\d\d/.test(single(t.at))) state.triggers.push({ type: 'time', at: hhmm(single(t.at)), extra });
@@ -160,6 +171,15 @@ export function fromConfig(cfg) {
       else return null;
     }
     for (const c of [].concat(cfg.conditions || cfg.condition || [])) {
+      const cent = single(c.entity_id);
+      if (c.condition === 'numeric_state' && cent === 'zone.home' && ((Number(c.above) === 0 && c.below == null) || (Number(c.below) === 1 && c.above == null))) {
+        state.conditions.push({ type: 'presence', who: c.above != null ? '__anyone' : '__nobody', here: 'home', extra: extras(c, KNOWN.condition) });
+        continue;
+      }
+      if (c.condition === 'state' && cent?.startsWith('person.') && ['home', 'not_home'].includes(String(single(c.state)))) {
+        state.conditions.push({ type: 'presence', who: cent, here: single(c.state) === 'home' ? 'home' : 'away', extra: extras(c, KNOWN.condition) });
+        continue;
+      }
       if (c.condition === 'time') state.conditions.push({ type: 'time', after: hhmm(c.after), before: hhmm(c.before), weekday: c.weekday ? [].concat(c.weekday) : [], extra: extras(c, KNOWN.condition) });
       else if (c.condition === 'state' && single(c.entity_id) && single(c.state) != null) state.conditions.push({ type: 'state', entity_id: single(c.entity_id), state: String(single(c.state)), extra: extras(c, KNOWN.condition) });
       else return null;
@@ -199,10 +219,19 @@ export function toConfig(st) {
     else if (t.type === 'numeric') cfg.triggers.push({ ...t.extra, trigger: 'numeric_state', entity_id: t.entity_id, [t.direction]: Number(t.value), ...forConfig(t.forMin) });
     else if (t.type === 'time') cfg.triggers.push({ ...t.extra, trigger: 'time', at: `${t.at}:00` });
     else if (t.type === 'sun') cfg.triggers.push({ ...t.extra, trigger: 'sun', event: t.event, ...(t.offset ? { offset: offsetString(Number(t.offset)) } : {}) });
+    else if (t.type === 'presence') {
+      if (!t.who || t.who === '__all') cfg.triggers.push({ ...t.extra, trigger: 'numeric_state', entity_id: 'zone.home', ...(t.move === 'leave' ? { below: 1 } : { above: 0 }) });
+      else cfg.triggers.push({ ...t.extra, trigger: 'state', entity_id: t.who, ...(t.move === 'leave' ? { from: 'home' } : { to: 'home' }) });
+    }
   }
   for (const c of st.conditions) {
     if (c.type === 'time') cfg.conditions.push({ ...c.extra, condition: 'time', ...(c.after ? { after: `${c.after}:00` } : {}), ...(c.before ? { before: `${c.before}:00` } : {}), ...(c.weekday.length ? { weekday: c.weekday } : {}) });
     else if (c.type === 'state') cfg.conditions.push({ ...c.extra, condition: 'state', entity_id: c.entity_id, state: c.state });
+    else if (c.type === 'presence') {
+      if (c.who === '__anyone' || !c.who) cfg.conditions.push({ ...c.extra, condition: 'numeric_state', entity_id: 'zone.home', above: 0 });
+      else if (c.who === '__nobody') cfg.conditions.push({ ...c.extra, condition: 'numeric_state', entity_id: 'zone.home', below: 1 });
+      else cfg.conditions.push({ ...c.extra, condition: 'state', entity_id: c.who, state: c.here === 'away' ? 'not_home' : 'home' });
+    }
   }
   for (const a of st.actions) {
     if (a.type === 'service') {
@@ -375,8 +404,8 @@ export function renderAutomationEditor(root, cleanup, configId, template = null)
   }
 
   function triggerRow(t, redraw) {
-    const typeSel = select([['state', 'Bir cihaz değişince'], ['numeric', 'Bir değer yükselince ya da düşünce'], ['time', 'Belirli bir saatte'], ['sun', 'Gün doğumu ya da batımında']], t.type, (v) => {
-      Object.assign(t, { type: v, entity_id: '', to: 'on', direction: 'above', value: '', at: '07:00', event: 'sunset', offset: 0, forMin: '' });
+    const typeSel = select([['state', 'Bir cihaz değişince'], ['numeric', 'Bir değer yükselince ya da düşünce'], ['time', 'Belirli bir saatte'], ['sun', 'Gün doğumu ya da batımında'], ['presence', 'Biri eve gelince ya da çıkınca']], t.type, (v) => {
+      Object.assign(t, { type: v, entity_id: '', to: 'on', direction: 'above', value: '', at: '07:00', event: 'sunset', offset: 0, forMin: '', who: '__all', move: 'arrive' });
       redraw();
     }, 'Tetikleyici türü');
     // "...and stays that way for N minutes" (empty = straight away).
@@ -404,6 +433,15 @@ export function renderAutomationEditor(root, cleanup, configId, template = null)
         forField()];
     }
     if (t.type === 'time') return [typeSel, input(t.at, (v) => { t.at = v; }, { type: 'time', 'aria-label': 'Saat' })];
+    if (t.type === 'presence') {
+      // Phones on the home Wi-Fi (js/presence.js, Settings › Evde kim var).
+      const ps = people();
+      const all = !t.who || t.who === '__all';
+      return [typeSel,
+        select([['__all', 'Herkes'], ...ps.map((p) => [p.id, p.name])], t.who || '__all', (v) => { t.who = v; redraw(); }, 'Kim'),
+        select(all ? [['arrive', 'ilk kişi eve gelince'], ['leave', 'son kişi çıkınca (ev boşalınca)']] : [['arrive', 'eve gelince'], ['leave', 'evden çıkınca']], t.move || 'arrive', (v) => { t.move = v; }, 'Ne zaman'),
+        ps.some((p) => p.phones) ? null : h('p', { class: 'muted small' }, 'Henüz kimsenin telefonu eklenmedi: Ayarlar → Evde kim var.')];
+    }
     return [typeSel, h('div', { class: 'inline-fields' },
       select([['sunrise', 'Gün doğumu'], ['sunset', 'Gün batımı']], t.event, (v) => { t.event = v; }, 'Güneş olayı'),
       input(t.offset, (v) => { t.offset = v; }, { type: 'number', step: '5', 'aria-label': 'Dakika olarak fark' }),
@@ -411,8 +449,8 @@ export function renderAutomationEditor(root, cleanup, configId, template = null)
   }
 
   function conditionRow(c, redraw) {
-    const typeSel = select([['time', 'Belirli saatler arasında'], ['state', 'Bir cihaz şu durumdaysa']], c.type, (v) => {
-      Object.assign(c, { type: v, entity_id: '', state: 'on', after: '18:00', before: '23:00', weekday: [] });
+    const typeSel = select([['time', 'Belirli saatler arasında'], ['state', 'Bir cihaz şu durumdaysa'], ['presence', 'Evde kim var']], c.type, (v) => {
+      Object.assign(c, { type: v, entity_id: '', state: 'on', after: '18:00', before: '23:00', weekday: [], who: '__anyone', here: 'home' });
       redraw();
     }, 'Koşul türü');
     if (c.type === 'time') {
@@ -424,6 +462,13 @@ export function renderAutomationEditor(root, cleanup, configId, template = null)
           const on = c.weekday.includes(d);
           return h('button', { class: `day${on ? ' on' : ''}`, type: 'button', 'aria-pressed': String(on), onclick: () => { c.weekday = on ? c.weekday.filter((x) => x !== d) : [...c.weekday, d]; redraw(); } }, l);
         }), h('span', { class: 'muted small' }, c.weekday.length ? '' : 'her gün'))];
+    }
+    if (c.type === 'presence') {
+      const ps = people();
+      const person = c.who && !c.who.startsWith('__');
+      return [typeSel,
+        select([['__anyone', 'Evde biri varsa'], ['__nobody', 'Evde kimse yoksa'], ...ps.map((p) => [p.id, p.name])], c.who || '__anyone', (v) => { c.who = v; redraw(); }, 'Kim'),
+        person ? select([['home', 'evdeyse'], ['away', 'evde değilse']], c.here || 'home', (v) => { c.here = v; }, 'Durum') : null];
     }
     const list = entitiesFor((s) => CONDITION_DOMAINS.includes(domainOf(s.entity_id)) || isEnumSensor(s));
     const opts = c.entity_id ? stateOptions(c.entity_id).map(([v, , l]) => [v, l]) : [];

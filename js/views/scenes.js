@@ -1,7 +1,7 @@
 import { store, sortedAreas, areaName } from '../store.js';
 import { h, toast, relTime, loadSettings } from '../util.js';
 import { icon } from '../icons.js';
-import { SCENES, sceneRooms, setSceneRooms, planScene, runScene, loadScenes, resetScenes, scenesCustomised } from '../scenes.js';
+import { SCENES, sceneRooms, setSceneRooms, planScene, runScene, loadScenes, resetScenes, scenesCustomised, missingFor, homeCategories } from '../scenes.js';
 import { onData } from '../appdata.js';
 import { renderSceneEditor } from './scene-editor.js';
 import { getCustom, ordered, isHidden, isEditing } from '../custom.js';
@@ -47,6 +47,15 @@ export function renderScenes(root, cleanup, ctx = {}) {
       h('a', { class: 'btn primary', href: '#/scenes/new' }, icon('plus', 16), 'Yeni sahne')),
     grid, footer);
   draw();
+}
+
+// What the scene would also do with devices this home doesn't have yet.
+function missingLine(scene) {
+  const missing = missingFor(scene, homeCategories()).filter((m) => m.key !== 'tv' && m.key !== 'heater');
+  if (!missing.length) return null;
+  return h('p', { class: 'scene-missing-line muted small' }, icon('plus', 14),
+    h('span', null, 'Evde olmayan: '), h('span', null, missing.map((m) => m.name).join(', ')),
+    h('a', { href: '#/devices/add' }, 'Cihaz ekle'));
 }
 
 const lastText = (at) => `Son kullanım ${relTime(new Date(Number(at)).toISOString())}`;
@@ -109,6 +118,7 @@ function sceneCard(scene) {
       ? h('details', { class: 'scene-steps' },
         h('summary', null, `Ne yapar (${where})`, h('span', { class: 'muted' }, ` · ${steps.length} değişiklik`)),
         h('ul', null, steps.map((s) => h('li', null, icon(s.icon, 16), h('span', null, s.device), h('strong', null, s.text)))))
-      : h('p', { class: 'muted small scene-empty' }, `Bu sahnenin ${where} içinde değiştireceği bir şey yok.`));
+      : h('p', { class: 'muted small scene-empty' }, `Bu sahnenin ${where} içinde değiştireceği bir şey yok.`),
+    missingLine(scene));
   return el;
 }
