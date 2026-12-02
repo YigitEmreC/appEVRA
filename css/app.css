@@ -2610,3 +2610,9 @@ button.support-opt { font: inherit; text-align: left; cursor: pointer; width: 10
 .presence-delay { margin: 12px 0 4px; }
 .presence-delay .select { max-width: 220px; }
 .presence-hint[hidden] { display: none; }
+
+.pv-steps { margin: 0; padding-left: 20px; display: grid; gap: 10px; font-size: 14px; line-height: 1.5; }
+.pv-url { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.pv-url code { padding: 4px 8px; border-radius: 8px; background: var(--card-2); word-break: break-all; }
+.pv-found { display: grid; gap: 6px; }
+.presence-wifi { margin-top: 16px; }

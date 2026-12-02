@@ -757,7 +757,13 @@ export function createLiveBackend(hassUrl) {
             smart: known.has(mac),
           };
         });
-      return { trackers, people: people?.storage || [] };
+      // Phones with the Home Assistant app: their own device tracker, named after the phone.
+      const apps = (reg || []).filter((e) => e.platform === 'mobile_app' && e.entity_id.startsWith('device_tracker.') && !e.disabled_by)
+        .map((e) => {
+          const d = devById.get(e.device_id) || {};
+          return { entity_id: e.entity_id, name: d.name_by_user || d.name || e.original_name || e.entity_id.slice(15), model: [d.manufacturer, d.model].filter(Boolean).join(' ') };
+        });
+      return { trackers, apps, people: people?.storage || [] };
     },
     // Switches the scanner's devices on (Home Assistant adds them switched off), so the list can
     // show which ones are on the Wi-Fi right now. Phones and unknown devices only.

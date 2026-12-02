@@ -1,17 +1,18 @@
-// Who is home: a phone on the home Wi-Fi means its person is home, until the phone leaves
-// the Wi-Fi (10 minutes without it, as a sleeping iPhone drops off now and then).
+// Who is home, for automations ("Biri eve gelince", "Evde kim var") and the line on Home.
 //
-// No app on the phones is needed: Home Assistant's network scanner (nmap_tracker) looks for
-// them on the home network every few minutes (backends/live.js setUpPresence). Each phone
-// is given to a person (Home Assistant's person.*), which is "home" or "away"; automations
-// use those (views/automation-editor.js: "Biri eve gelince / evden çıkınca", "Evde kim var").
+// The reliable way is the Home Assistant app on each phone: it runs in the background, tells the
+// Pi when the phone arrives home or leaves (even while the phone sleeps), and it's the person's
+// own signed-in phone, so there's nothing to guess. Its phone shows up here by itself; one tap
+// gives it to a person (Home Assistant's person.*).
+// As an extra, the Pi can also look for phones on the home Wi-Fi (nmap_tracker,
+// backends/live.js setUpPresence); a person with both counts as home when either says so.
 //
 //   people()                  [{ id, name, home, since, phones }] from the person.* states
-//   presenceCard(cleanup)     Settings › "Evde kim var": switch it on, give phones to people
+//   presenceCard(cleanup)     Settings › "Evde kim var"
 
 import { store } from './store.js';
-import { h, toast, relTime, sleep } from './util.js';
-import { loadData, saveData, cachedData } from './appdata.js';
+import { h, toast, relTime, sleep, loadSettings } from './util.js';
+import { memberHome } from './account.js';
 import { icon } from './icons.js';
 import { card } from './components.js';
 
@@ -41,111 +42,86 @@ export function whoIsHomeText() {
 
 const NEW = 20 * 60 * 1000; // seen for the first time in the last 20 minutes
 
-// Phones confirmed as someone's (Wi-Fi off: gone; Wi-Fi on: back). Kept with the home.
-const VERIFIED = 'presenceVerified';
-const verifiedAt = (trackerId) => cachedData(VERIFIED)?.[trackerId] || null;
-async function markVerified(trackerId) {
-  const cur = cachedData(VERIFIED) || (await loadData(VERIFIED)) || {};
-  await saveData(VERIFIED, { ...cur, [trackerId]: Date.now() });
-}
-
-// A fresh scan (the scanner reloads and forgets the past), then that device's answer:
-// 'home' | 'not_home' | null when no answer came in time.
-async function freshScan(backend, trackerId, timeout = 110000) {
-  const started = Date.now();
-  await backend.rescanPresence();
-  const end = started + timeout;
-  await sleep(12000);
-  while (Date.now() < end) {
-    const st = store.get(trackerId);
-    if (st && (st.state === 'home' || st.state === 'not_home') && Date.parse(st.last_changed) >= started - 2000) return st.state;
-    await sleep(4000);
-  }
-  const st = store.get(trackerId);
-  return st && (st.state === 'home' || st.state === 'not_home') ? st.state : null;
-}
-
-/** "Is this phone really mine?": Wi-Fi off, it must disappear; Wi-Fi on, it must come back. */
-export function verifyPhone({ backend, trackerId, label, person, onDone }) {
-  const text = h('div', { class: 'pv-text' });
-  const buttons = h('div', { class: 'btn-row' });
-  const close = () => { alive = false; overlay.remove(); onDone?.(); };
+// The guide for adding a phone with the Home Assistant app; it watches for the new phone and
+// gives it to a person as soon as it appears.
+export function addPhoneGuide({ backend, persons, onDone }) {
   let alive = true;
-  const step = (lines, btns) => { text.replaceChildren(...lines.map((l) => (typeof l === 'string' ? h('p', null, l) : l))); buttons.replaceChildren(...btns); };
-  const btn = (label2, cls, fn) => h('button', { class: `btn ${cls}`, type: 'button', onclick: fn }, label2);
-  const waiting = (line) => step([h('p', { class: 'pv-wait' }, h('span', { class: 'dots', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), line), 'Bu yaklaşık 1 dakika sürer; bu pencere açık kalsın.'], [btn('Vazgeç', 'ghost', close)]);
-
-  const start = () => step([
-    `“${label}” cihazının ${person ? `${person} kişisinin` : 'sizin'} telefonu olduğunu doğrulayalım.`,
-    h('ol', null,
-      h('li', null, 'Bu telefonda Wi-Fi’ı kapatın (Denetim Merkezi’nden değil, Ayarlar → Wi-Fi’dan kapatın). Mobil veri açık kalsın.'),
-      h('li', null, 'Sonra aşağıdaki düğmeye basın.')),
-  ], [btn('Wi-Fi’ı kapattım', 'primary', off), btn('Vazgeç', 'ghost', close)]);
-
-  async function off() {
-    waiting('Ev ağı taranıyor…');
-    let r;
-    try { r = await freshScan(backend, trackerId); } catch (e) { if (alive) step([`Tarama başlatılamadı: ${e.message}`], [btn('Kapat', 'ghost', close)]); return; }
-    if (!alive) return;
-    if (r === 'home') {
-      step(['Bu cihaz hâlâ ağda görünüyor, yani Wi-Fi’ı kapattığınız telefon bu değil.', 'Listeden başka bir cihazı deneyin. (Wi-Fi’ı Denetim Merkezi’nden kapattıysanız telefon ağda kalır; Ayarlar’dan kapatıp tekrar deneyin.)'],
-        [btn('Tekrar dene', 'primary', start), btn('Kapat', 'ghost', close)]);
-      return;
-    }
-    if (r !== 'not_home') { step(['Tarama sonucu gelmedi. Biraz sonra tekrar deneyin.'], [btn('Tekrar dene', 'primary', start), btn('Kapat', 'ghost', close)]); return; }
-    step(['Telefon ağdan kayboldu.', 'Şimdi Wi-Fi’ı tekrar açın, telefon ev ağına bağlanınca aşağıdaki düğmeye basın.'], [btn('Wi-Fi’ı açtım', 'primary', on), btn('Vazgeç', 'ghost', close)]);
-  }
-  async function on() {
-    waiting('Telefon ağda aranıyor…');
-    let r;
-    try { r = await freshScan(backend, trackerId); } catch (e) { if (alive) step([`Tarama başlatılamadı: ${e.message}`], [btn('Kapat', 'ghost', close)]); return; }
-    if (!alive) return;
-    if (r === 'home') {
-      try { await markVerified(trackerId); } catch { /* the check itself worked */ }
-      step([h('p', { class: 'pv-ok' }, icon('check', 18), 'Doğrulandı: bu telefon sizin.'), 'Artık evde ya da dışarıda olduğunuz bu telefonla izlenir.'], [btn('Tamam', 'primary', close)]);
-    } else {
-      step(['Telefon ağda henüz görünmedi. Wi-Fi’a bağlandığından emin olup tekrar deneyin.'], [btn('Tekrar dene', 'primary', on), btn('Kapat', 'ghost', close)]);
-    }
-  }
-
-  const overlay = h('div', { class: 'pe-overlay', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Telefonu doğrula' },
+  const homeUrl = memberHome()?.url || loadSettings().hassUrl || '';
+  const status = h('p', { class: 'pv-wait' }, h('span', { class: 'dots', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), 'Telefon bekleniyor…');
+  const found = h('div', { class: 'pv-found' });
+  const close = () => { alive = false; overlay.remove(); onDone?.(); };
+  const copy = h('button', { class: 'btn small ghost', type: 'button', onclick: async () => { try { await navigator.clipboard.writeText(homeUrl); toast('Adres kopyalandı'); } catch { toast(homeUrl); } } }, icon('copy', 14), 'Kopyala');
+  const overlay = h('div', { class: 'pe-overlay', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Telefon ekle' },
     h('div', { class: 'pe-sheet pv-sheet' },
-      h('header', { class: 'pe-head' }, h('h2', null, 'Telefonu doğrula'),
-        h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Kapat', onclick: close }, icon('close', 18))),
-      h('div', { class: 'pv-body' }, text, buttons)));
+      h('header', { class: 'pe-head' }, h('h2', null, 'Telefon ekle'), h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Kapat', onclick: close }, icon('close', 18))),
+      h('div', { class: 'pv-body' },
+        h('ol', { class: 'pv-steps' },
+          h('li', null, 'Telefona ', h('strong', null, 'Home Assistant'), ' uygulamasını kurun: ',
+            h('a', { href: 'https://apps.apple.com/app/home-assistant/id1099568401', target: '_blank', rel: 'noopener' }, 'iPhone (App Store)'), ' · ',
+            h('a', { href: 'https://play.google.com/store/apps/details?id=io.homeassistant.companion.android', target: '_blank', rel: 'noopener' }, 'Android (Google Play)'), '.'),
+          h('li', null, 'Uygulamayı açın; ev bulunamazsa “Adresi elle gir”e dokunup şu adresi yazın:',
+            homeUrl ? h('div', { class: 'pv-url' }, h('code', null, homeUrl), copy) : null),
+          h('li', null, 'Evra’ya girerken kullandığınız Home Assistant kullanıcı adı ve şifresiyle giriş yapın.'),
+          h('li', null, 'Konum izni sorulunca ', h('strong', null, '“Her zaman izin ver”'), ' seçin (iPhone: önce “Uygulamayı kullanırken”, sonra Ayarlar → Home Assistant → Konum → “Her Zaman”). Bildirim iznine “İzin verme” diyebilirsiniz; bildirimler Evra’dan gelir.')),
+        status, found,
+        h('div', { class: 'btn-row' }, h('button', { class: 'btn ghost', type: 'button', onclick: close }, 'Kapat')))));
   document.body.append(overlay);
-  start();
+
+  // Watch for a phone that wasn't there when the guide opened.
+  (async () => {
+    let before = null;
+    while (alive) {
+      try {
+        const { apps } = await backend.presenceCandidates();
+        if (!before) before = new Set(apps.map((x) => x.entity_id));
+        const fresh = apps.filter((x) => !before.has(x.entity_id));
+        if (fresh.length && alive) {
+          status.replaceChildren(icon('check', 18), 'Telefon bağlandı.');
+          status.className = 'pv-ok';
+          found.replaceChildren(...fresh.map((t) => {
+            const sel = h('select', { class: 'select', 'aria-label': `${t.name}: kimin?` },
+              h('option', { value: '' }, 'Kimin telefonu?'), persons.map((pp) => h('option', { value: pp.id }, pp.name)), h('option', { value: '__new' }, 'Yeni kişi…'));
+            sel.addEventListener('change', async () => {
+              if (!sel.value) return;
+              let person;
+              if (sel.value === '__new') { const name = (prompt('Kişinin adı (örnek: Ayşe)') || '').trim(); if (!name) { sel.value = ''; return; } person = { name }; } else person = { id: sel.value };
+              sel.disabled = true;
+              try { await backend.assignPhone(t.entity_id, person); toast('Eklendi. Bu telefon evden çıkınca ve eve gelince Evra bilir.'); close(); } catch (e) { toast(`Olmadı: ${e.message}`, 'error'); sel.disabled = false; sel.value = ''; }
+            });
+            return h('div', { class: 'presence-free-row' }, icon('smartphone', 16), h('div', { class: 'presence-who' }, h('strong', null, t.name), h('small', { class: 'muted' }, t.model || '')), sel);
+          }));
+          return;
+        }
+      } catch { /* keep trying */ }
+      await sleep(5000);
+    }
+  })();
 }
 
 export function presenceCard(cleanup) {
   const b = () => store.backend;
   const body = h('div', { class: 'presence-body' }, h('p', { class: 'muted small' }, 'Yükleniyor…'));
   const intro = h('p', { class: 'muted small' },
-    'Telefonunuz ev Wi-Fi’ına bağlanınca evde, Wi-Fi’dan çıkınca (aşağıda seçtiğiniz süre kadar sonra) dışarıda sayılırsınız. Telefona ek uygulama gerekmez. Otomasyonlarda “Biri eve gelince” ve “Evde kim var” olarak kullanılır.');
+    'Her kişinin telefonu eve gelince “evde”, evden çıkınca “dışarıda” olur. Otomasyonlarda “Biri eve gelince” ve “Evde kim var” olarak kullanılır. En güvenilir yol telefona Home Assistant uygulamasını kurmaktır: arka planda çalışır, telefon uyurken de bilir.');
   let alive = true;
   cleanup.push(() => { alive = false; });
 
   async function draw() {
     if (!b() || b().mode !== 'live') {
-      body.replaceChildren(h('p', { class: 'muted small' }, 'Örnek evde telefon taraması yok; gerçek evinize bağlanınca açılır.'));
+      body.replaceChildren(h('p', { class: 'muted small' }, 'Örnek evde çalışmaz; gerçek evinize bağlanınca açılır.'));
       return;
     }
     if (store.status.state !== 'connected') {
       body.replaceChildren(h('p', { class: 'muted small' }, 'Uygulama Ana Sisteme bağlanınca görünür.'));
       return;
     }
-    let entry;
-    try { entry = await b().presenceEntry(); } catch (e) { body.replaceChildren(h('p', { class: 'muted small' }, `Okunamadı: ${e.message}`)); return; }
-    if (!alive) return;
-    if (!entry) { offerSetup(); return; }
-    let data;
-    try { data = await b().presenceCandidates(); } catch (e) {
+    let data, entry;
+    try { [data, entry] = await Promise.all([b().presenceCandidates(), b().presenceEntry()]); } catch (e) {
       body.replaceChildren(h('p', { class: 'muted small' }, `Telefon listesi okunamadı (yönetici hesabı gerekir): ${e.message}`));
       return;
     }
-    await loadData(VERIFIED).catch(() => null); // which phones were confirmed
     if (!alive) return;
-    drawPeople(data);
+    drawPeople({ ...data, scanner: Boolean(entry) });
   }
 
   function offerSetup() {
@@ -163,7 +139,7 @@ export function presenceCard(cleanup) {
         btn.replaceChildren(icon('wifi', 16), 'Evdeki telefonları bulmayı aç');
       }
     });
-    body.replaceChildren(
+    return h('div', null,
       h('p', { class: 'muted small' }, 'Ana Sistem, ev ağına bağlı telefonları birkaç dakikada bir kontrol eder. Bilgi evde kalır; Evra’ya gönderilmez.'),
       h('div', { class: 'btn-row' }, btn));
   }
@@ -180,7 +156,7 @@ export function presenceCard(cleanup) {
   };
   let shownAll = false;
 
-  function drawPeople({ trackers, people: persons }) {
+  function drawPeople({ trackers, apps = [], people: persons, scanner }) {
     // Home Assistant adds the scanner's devices switched off; switched on, they say whether
     // they're on the Wi-Fi right now. Once per visit, phones and unknown devices only.
     const hidden = trackers.filter((t) => t.disabled && !t.smart).map((t) => t.entity_id);
@@ -196,27 +172,25 @@ export function presenceCard(cleanup) {
     // The people with their phones.
     const rows = persons.filter((p) => (p.device_trackers || []).length).map((p) => {
       const st = stateOf(p.id);
-      const viaWifi = (p.device_trackers || []).some((t) => trackers.some((x) => x.entity_id === t));
+      const viaApp = (p.device_trackers || []).some((t) => apps.some((x) => x.entity_id === t) || !trackers.some((x) => x.entity_id === t));
       const phones = (p.device_trackers || []).map((t) => {
         const tr = trackers.find((x) => x.entity_id === t);
-        // Not from the Wi-Fi scan: the Home Assistant app on a phone (its location).
-        const label = tr ? labelOf(tr) : `${store.get(t)?.attributes?.friendly_name || t.replace(/^device_tracker\./, '')} (Home Assistant uygulaması)`;
+        const app = apps.find((x) => x.entity_id === t);
+        // The Home Assistant app on a phone, or a phone found on the Wi-Fi.
+        const label = tr ? `${labelOf(tr)} (Wi-Fi)` : app?.name || store.get(t)?.attributes?.friendly_name || t.replace(/^device_tracker\./, '');
         const remove = h('button', { class: 'icon-btn', type: 'button', title: 'Bu telefonu kaldır', 'aria-label': 'Bu telefonu kaldır' }, icon('close', 14));
         remove.addEventListener('click', async () => {
           if (!confirm('Bu telefon artık bu kişiye ait sayılmasın mı?')) return;
           try { await b().unassignPhone(t); draw(); } catch (e) { toast(`Olmadı: ${e.message}`, 'error'); }
         });
-        const ok = tr && verifiedAt(t);
-        const check = tr && !ok ? h('button', { class: 'btn small ghost pv-btn', type: 'button', onclick: () => verifyPhone({ backend: b(), trackerId: t, label, person: p.name, onDone: draw }) }, 'Doğrula') : null;
-        return h('span', { class: `presence-phone${ok ? ' verified' : ''}` }, icon(tr ? 'wifi' : 'smartphone', 13), label,
-          ok ? h('span', { class: 'presence-new' }, '✓ doğrulandı') : null, check, remove);
+        return h('span', { class: `presence-phone${tr ? '' : ' verified'}` }, icon(tr ? 'wifi' : 'smartphone', 13), label, remove);
       });
       return h('div', { class: 'presence-person' },
         h('span', { class: `presence-dot${st?.home ? ' home' : ''}`, 'aria-hidden': 'true' }),
         h('div', { class: 'presence-who' },
           h('strong', null, p.name),
           h('small', { class: 'muted' }, st ? (st.home ? `evde · ${relTime(st.since)}` : `dışarıda · ${relTime(st.since)}`) : 'bekleniyor…'),
-          viaWifi ? null : h('small', { class: 'presence-hint' }, 'Wi-Fi’dan görülmüyor: aşağıdan telefonunu bu kişiye ver.')),
+          viaApp ? null : h('small', { class: 'presence-hint' }, 'Yalnızca Wi-Fi ile izleniyor: telefon uyurken “dışarıda” görünebilir. Telefonuna Home Assistant uygulamasını kurun.')),
         h('div', { class: 'presence-phones' }, phones));
     });
 
@@ -234,17 +208,47 @@ export function presenceCard(cleanup) {
       setTimeout(() => { rescan.disabled = false; }, 5000);
     });
 
+    // Phones with the Home Assistant app that nobody has yet.
+    const freeApps = apps.filter((t) => !owner.has(t.entity_id));
+    const addBtn = h('button', { class: 'btn primary', type: 'button', onclick: () => addPhoneGuide({ backend: b(), persons, onDone: draw }) }, icon('plus', 16), 'Telefon ekle');
+    const wifi = h('details', { class: 'presence-more presence-wifi' },
+      h('summary', null, 'Ek yöntem: Wi-Fi taraması (isteğe bağlı)'),
+      h('p', { class: 'muted small' }, 'Uygulama kurulmayan telefonlar için: Ana Sistem ev ağını tarar. Telefonlar uyurken ağdan düşebildiği için tek başına uygulama kadar güvenilir değildir; uygulamayla birlikte kullanınca kişi, ikisinden biri “evde” dedikçe evde sayılır.'),
+      ...(scanner ? [
+        awayDelayRow(),
+        h('div', { class: 'presence-free' }, phones.length ? phones.slice(0, 30).map((t) => freeRow(t, persons)) : h('p', { class: 'muted small' }, 'Henüz telefon görünmedi. Telefonunuzun Wi-Fi’ı açık olsun; tarama birkaç dakika sürer.')),
+        others.length ? h('details', { class: 'presence-more' }, h('summary', null, `Diğer cihazlar (${others.length})`), h('div', { class: 'presence-free' }, others.slice(0, 40).map((t) => freeRow(t, persons)))) : null,
+        smart.length ? h('p', { class: 'muted small' }, `${smart.length} akıllı ev cihazı (ampul, priz, kamera…) listede gösterilmiyor.`) : null,
+        h('div', { class: 'btn-row' }, rescan),
+        h('p', { class: 'muted small' }, 'iPhone’da Ayarlar → Wi-Fi → ev ağınız (i) → “Özel Wi-Fi Adresi” “Sabit” olmalı; “Dönüşümlü” seçiliyse telefon her gün başka bir cihaz gibi görünür.'),
+      ] : [offerSetup()]).filter(Boolean));
+
     body.replaceChildren(...[
-      rows.length ? h('div', { class: 'presence-people' }, rows) : h('p', { class: 'muted small' }, 'Henüz kimsenin telefonu eklenmedi. Aşağıdan telefonunuzu bulup adınızı verin.'),
-      awayDelayRow(),
-      h('h3', { class: 'presence-sub' }, 'Telefon olabilecek cihazlar'),
-      h('p', { class: 'muted small' }, 'Telefonunuz evin Wi-Fi’ına bağlıyken listede “şu an Wi-Fi’da” yazar. iPhone’lar çoğu zaman “Apple cihazı” ya da “Özel adresli cihaz” olarak görünür. Emin değilseniz telefonun Wi-Fi’ını kapatıp “Yeniden tara”ya basın: kaybolan sizinkidir.'),
-      h('div', { class: 'presence-free' }, phones.length ? phones.slice(0, 30).map((t) => freeRow(t, persons)) : h('p', { class: 'muted small' }, 'Henüz telefon görünmedi. Telefonunuzun Wi-Fi’ı açık olsun; tarama birkaç dakika sürer.')),
-      others.length ? h('details', { class: 'presence-more' }, h('summary', null, `Diğer cihazlar (${others.length})`), h('div', { class: 'presence-free' }, others.slice(0, 40).map((t) => freeRow(t, persons)))) : null,
-      smart.length ? h('p', { class: 'muted small' }, `${smart.length} akıllı ev cihazı (ampul, priz, kamera…) listede gösterilmiyor.`) : null,
-      h('div', { class: 'btn-row' }, rescan),
-      h('p', { class: 'muted small' }, 'iPhone’da Ayarlar → Wi-Fi → ev ağınız (i) → “Özel Wi-Fi Adresi” “Sabit” olmalı; “Dönüşümlü” seçiliyse telefon her gün başka bir cihaz gibi görünür. Android’de ev ağının ayarında “Cihaz MAC’i” ya da “Rastgele MAC” yerine sabit adres seçin.'),
+      rows.length ? h('div', { class: 'presence-people' }, rows) : h('p', { class: 'muted small' }, 'Henüz kimsenin telefonu eklenmedi.'),
+      freeApps.length ? h('h3', { class: 'presence-sub' }, 'Home Assistant uygulaması kurulu telefonlar') : null,
+      freeApps.length ? h('div', { class: 'presence-free' }, freeApps.map((t) => appRow(t, persons))) : null,
+      h('div', { class: 'btn-row' }, addBtn),
+      wifi,
     ].filter(Boolean));
+  }
+
+  // A phone with the Home Assistant app: its own name, and who it belongs to.
+  function appRow(t, persons) {
+    const sel = h('select', { class: 'select', 'aria-label': `${t.name}: kimin?` },
+      h('option', { value: '' }, 'Kimin telefonu?'), persons.map((pp) => h('option', { value: pp.id }, pp.name)), h('option', { value: '__new' }, 'Yeni kişi…'));
+    sel.addEventListener('change', async () => {
+      if (!sel.value) return;
+      let person;
+      if (sel.value === '__new') { const name = (prompt('Kişinin adı (örnek: Ayşe)') || '').trim(); if (!name) { sel.value = ''; return; } person = { name }; } else person = { id: sel.value };
+      sel.disabled = true;
+      try { await b().assignPhone(t.entity_id, person); toast('Eklendi'); draw(); } catch (e) { toast(`Olmadı: ${e.message}`, 'error'); sel.disabled = false; sel.value = ''; }
+    });
+    const st = store.get(t.entity_id);
+    return h('div', { class: 'presence-free-row' }, icon('smartphone', 16),
+      h('div', { class: 'presence-who' }, h('strong', null, t.name,
+        st?.state === 'home' ? h('span', { class: 'presence-new' }, 'evde') : null),
+        h('small', { class: 'muted' }, t.model || 'Home Assistant uygulaması')),
+      sel);
   }
 
   // How long a phone must be gone before its person counts as away. A sleeping iPhone stops
@@ -290,9 +294,8 @@ export function presenceCard(cleanup) {
       sel.disabled = true;
       try {
         await b().assignPhone(t.entity_id, person);
-        toast('Eklendi. Şimdi bu telefonun gerçekten doğru telefon olduğunu doğrulayalım.');
-        const who = person.name || persons.find((x) => x.id === person.id)?.name;
-        verifyPhone({ backend: b(), trackerId: t.entity_id, label: labelOf(t), person: who, onDone: draw });
+        toast('Eklendi. Birkaç dakika içinde evde ya da dışarıda olarak görünür.');
+        draw();
       } catch (e) { toast(`Olmadı: ${e.message}`, 'error'); sel.disabled = false; sel.value = ''; }
     });
     const details = [t.private ? 'özel adres (çoğu zaman telefon)' : null, now?.ip, t.mac].filter(Boolean).join(' · ');
