@@ -2616,3 +2616,6 @@ button.support-opt { font: inherit; text-align: left; cursor: pointer; width: 10
 .pv-url code { padding: 4px 8px; border-radius: 8px; background: var(--card-2); word-break: break-all; }
 .pv-found { display: grid; gap: 6px; }
 .presence-wifi { margin-top: 16px; }
+
+.presence-zone { margin: 4px 0 12px; }
+.presence-zone p { margin: 4px 0 8px; }

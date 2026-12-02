@@ -32,6 +32,37 @@ export function people() {
     .sort((a, b) => a.name.localeCompare(b.name, 'tr'));
 }
 
+// Distance in metres between two points (haversine).
+function metres(a, b) {
+  const R = 6371000, rad = (d) => (d * Math.PI) / 180;
+  const dLat = rad(b.lat - a.lat), dLon = rad(b.lon - a.lon);
+  const x = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(x));
+}
+const distanceText = (m) => (m >= 10000 ? `${Math.round(m / 1000).toLocaleString('tr-TR')} km` : m >= 1000 ? `${(m / 1000).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} km` : `${Math.round(m)} m`);
+
+/**
+ * A phone with the Home Assistant app far from the home's saved place: almost always the
+ * home's location is wrong (the Pi was set up somewhere else, or never placed), so the phone
+ * never counts as home. { phone, distance, lat, lon, radius } for the nearest such phone, or null.
+ */
+export function homeZoneProblem(apps) {
+  const z = store.get('zone.home')?.attributes;
+  if (!z || !Number.isFinite(z.latitude) || !Number.isFinite(z.longitude)) return null;
+  const home = { lat: z.latitude, lon: z.longitude };
+  const radius = Number(z.radius) || 100;
+  let worst = null;
+  for (const t of apps) {
+    const st = store.get(t.entity_id);
+    const lat = Number(st?.attributes?.latitude), lon = Number(st?.attributes?.longitude);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || st?.state === 'home') continue;
+    const d = metres(home, { lat, lon });
+    // Far beyond a walk round the block: a wrong home location, not someone out shopping.
+    if (d > 20000 && (!worst || d < worst.distance)) worst = { phone: t.name, distance: d, lat, lon, radius };
+  }
+  return worst;
+}
+
 /** "Evde: Ayşe, Can" / "Evde kimse yok", or null when nobody's phone is set up. */
 export function whoIsHomeText() {
   const list = people().filter((p) => p.phones);
@@ -223,7 +254,25 @@ export function presenceCard(cleanup) {
         h('p', { class: 'muted small' }, 'iPhone’da Ayarlar → Wi-Fi → ev ağınız (i) → “Özel Wi-Fi Adresi” “Sabit” olmalı; “Dönüşümlü” seçiliyse telefon her gün başka bir cihaz gibi görünür.'),
       ] : [offerSetup()]).filter(Boolean));
 
+    // The home's saved place far away from the phones: they can never be "home".
+    const zone = homeZoneProblem(apps);
+    let zoneBox = null;
+    if (zone) {
+      const fix = h('button', { class: 'btn small primary', type: 'button' }, icon('pin', 14), `Evin konumunu “${zone.phone}” telefonunun yeri yap`);
+      fix.addEventListener('click', async () => {
+        if (!confirm(`Şu an evde misiniz? Evin konumu “${zone.phone}” telefonunun şu anki yeri olarak kaydedilecek. Hava durumu, gün doğumu/batımı otomasyonları ve “evde” bilgisi buna göre çalışır.`)) return;
+        fix.disabled = true;
+        try { await b().setHomeLocation(zone.lat, zone.lon); toast('Evin konumu güncellendi. Telefonlar bir iki dakika içinde “evde” görünür.'); setTimeout(draw, 3000); }
+        catch (e) { toast(`Olmadı (yönetici hesabı gerekir): ${e.message}`, 'error'); fix.disabled = false; }
+      });
+      zoneBox = h('div', { class: 'hint warn presence-zone' }, icon('alert', 16), h('div', null,
+        h('strong', null, 'Evin kayıtlı konumu yanlış görünüyor'),
+        h('p', null, `“${zone.phone}” telefonu evin Home Assistant’ta kayıtlı yerinden ${distanceText(zone.distance)} uzakta. Ev konumu yanlışsa telefon Wi-Fi’da bile “dışarıda” görünür. Şu an evdeyseniz düğmeye basın; değilseniz evdeyken basın ya da Ayarlar → Ev → Konum’dan evi seçip “Merkezin konumunu da güncelle”ye basın.`),
+        fix));
+    }
+
     body.replaceChildren(...[
+      zoneBox,
       rows.length ? h('div', { class: 'presence-people' }, rows) : h('p', { class: 'muted small' }, 'Henüz kimsenin telefonu eklenmedi.'),
       freeApps.length ? h('h3', { class: 'presence-sub' }, 'Home Assistant uygulaması kurulu telefonlar') : null,
       freeApps.length ? h('div', { class: 'presence-free' }, freeApps.map((t) => appRow(t, persons))) : null,
