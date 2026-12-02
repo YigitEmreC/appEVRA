@@ -687,13 +687,46 @@ export function createLiveBackend(hassUrl) {
         }
         entry = await this.presenceEntry();
       }
-      // Away only after 10 minutes without the phone: a sleeping iPhone drops off the Wi-Fi now and then.
-      try {
-        const o = await rest('POST', 'config/config_entries/options/flow', { handler: entry.entry_id });
-        if (o.type === 'form') await rest('POST', `config/config_entries/options/flow/${o.flow_id}`, fill(o.data_schema, { consider_home: 600 }));
-      } catch { /* the default (3 minutes) works too */ }
+      // Away only after 20 minutes without the phone: a sleeping iPhone drops off the Wi-Fi now and then.
+      try { await this.setPresenceAwayDelay(1200); } catch { /* shown and changeable in the card */ }
       return entry;
     },
+    // How long a phone must be gone before its person counts as away (the scanner's "consider_home").
+    // Read from, and written through, the scanner's own options form, whatever shape the field has.
+    async presenceAwayDelay() {
+      const entry = await this.presenceEntry();
+      if (!entry) return null;
+      const o = await rest('POST', 'config/config_entries/options/flow', { handler: entry.entry_id });
+      try { await rest('DELETE', `config/config_entries/options/flow/${o.flow_id}`); } catch { /* times out */ }
+      const f = (o.data_schema || []).find((x) => x.name === 'consider_home');
+      const v = f?.default ?? f?.description?.suggested_value;
+      if (v == null) return null;
+      if (typeof v === 'number') return v;
+      if (typeof v === 'object') return (v.hours || 0) * 3600 + (v.minutes || 0) * 60 + (v.seconds || 0);
+      return null;
+    },
+    async setPresenceAwayDelay(seconds) {
+      const entry = await this.presenceEntry();
+      if (!entry) throw new Error('Telefon taraması kurulu değil');
+      const o = await rest('POST', 'config/config_entries/options/flow', { handler: entry.entry_id });
+      if (o.type !== 'form') throw new Error('Home Assistant ayar formunu açmadı');
+      const data = {};
+      for (const f of o.data_schema || []) {
+        if (f.name === 'consider_home') {
+          // A plain number of seconds, or a duration ({ hours, minutes, seconds }).
+          const isDuration = f.type === 'positive_time_period_dict' || f.selector?.duration || typeof f.default === 'object';
+          data[f.name] = isDuration ? { hours: Math.floor(seconds / 3600), minutes: Math.floor((seconds % 3600) / 60), seconds: seconds % 60 } : seconds;
+        } else if ('default' in f) data[f.name] = f.default;
+        else if (f.description?.suggested_value != null) data[f.name] = f.description.suggested_value;
+      }
+      if (!('consider_home' in data)) {
+        try { await rest('DELETE', `config/config_entries/options/flow/${o.flow_id}`); } catch { /* times out */ }
+        throw new Error('Bu Home Assistant sürümünde bu ayar yok');
+      }
+      const done = await rest('POST', `config/config_entries/options/flow/${o.flow_id}`, data);
+      if (done.type !== 'create_entry') throw new Error(done.errors ? Object.values(done.errors).join(', ') : 'kaydedilemedi');
+    },
+
     // The devices the scanner has seen, newest first, and the people.
     // The devices the scanner has seen, with what we know of them: the maker of the network card
     // (Apple, Samsung…), whether the address is a phone's private one, and whether another integration

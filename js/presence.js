@@ -10,7 +10,8 @@
 //   presenceCard(cleanup)     Settings › "Evde kim var": switch it on, give phones to people
 
 import { store } from './store.js';
-import { h, toast, relTime } from './util.js';
+import { h, toast, relTime, sleep } from './util.js';
+import { loadData, saveData, cachedData } from './appdata.js';
 import { icon } from './icons.js';
 import { card } from './components.js';
 
@@ -40,11 +41,87 @@ export function whoIsHomeText() {
 
 const NEW = 20 * 60 * 1000; // seen for the first time in the last 20 minutes
 
+// Phones confirmed as someone's (Wi-Fi off: gone; Wi-Fi on: back). Kept with the home.
+const VERIFIED = 'presenceVerified';
+const verifiedAt = (trackerId) => cachedData(VERIFIED)?.[trackerId] || null;
+async function markVerified(trackerId) {
+  const cur = cachedData(VERIFIED) || (await loadData(VERIFIED)) || {};
+  await saveData(VERIFIED, { ...cur, [trackerId]: Date.now() });
+}
+
+// A fresh scan (the scanner reloads and forgets the past), then that device's answer:
+// 'home' | 'not_home' | null when no answer came in time.
+async function freshScan(backend, trackerId, timeout = 110000) {
+  const started = Date.now();
+  await backend.rescanPresence();
+  const end = started + timeout;
+  await sleep(12000);
+  while (Date.now() < end) {
+    const st = store.get(trackerId);
+    if (st && (st.state === 'home' || st.state === 'not_home') && Date.parse(st.last_changed) >= started - 2000) return st.state;
+    await sleep(4000);
+  }
+  const st = store.get(trackerId);
+  return st && (st.state === 'home' || st.state === 'not_home') ? st.state : null;
+}
+
+/** "Is this phone really mine?": Wi-Fi off, it must disappear; Wi-Fi on, it must come back. */
+export function verifyPhone({ backend, trackerId, label, person, onDone }) {
+  const text = h('div', { class: 'pv-text' });
+  const buttons = h('div', { class: 'btn-row' });
+  const close = () => { alive = false; overlay.remove(); onDone?.(); };
+  let alive = true;
+  const step = (lines, btns) => { text.replaceChildren(...lines.map((l) => (typeof l === 'string' ? h('p', null, l) : l))); buttons.replaceChildren(...btns); };
+  const btn = (label2, cls, fn) => h('button', { class: `btn ${cls}`, type: 'button', onclick: fn }, label2);
+  const waiting = (line) => step([h('p', { class: 'pv-wait' }, h('span', { class: 'dots', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), line), 'Bu yaklaşık 1 dakika sürer; bu pencere açık kalsın.'], [btn('Vazgeç', 'ghost', close)]);
+
+  const start = () => step([
+    `“${label}” cihazının ${person ? `${person} kişisinin` : 'sizin'} telefonu olduğunu doğrulayalım.`,
+    h('ol', null,
+      h('li', null, 'Bu telefonda Wi-Fi’ı kapatın (Denetim Merkezi’nden değil, Ayarlar → Wi-Fi’dan kapatın). Mobil veri açık kalsın.'),
+      h('li', null, 'Sonra aşağıdaki düğmeye basın.')),
+  ], [btn('Wi-Fi’ı kapattım', 'primary', off), btn('Vazgeç', 'ghost', close)]);
+
+  async function off() {
+    waiting('Ev ağı taranıyor…');
+    let r;
+    try { r = await freshScan(backend, trackerId); } catch (e) { if (alive) step([`Tarama başlatılamadı: ${e.message}`], [btn('Kapat', 'ghost', close)]); return; }
+    if (!alive) return;
+    if (r === 'home') {
+      step(['Bu cihaz hâlâ ağda görünüyor, yani Wi-Fi’ı kapattığınız telefon bu değil.', 'Listeden başka bir cihazı deneyin. (Wi-Fi’ı Denetim Merkezi’nden kapattıysanız telefon ağda kalır; Ayarlar’dan kapatıp tekrar deneyin.)'],
+        [btn('Tekrar dene', 'primary', start), btn('Kapat', 'ghost', close)]);
+      return;
+    }
+    if (r !== 'not_home') { step(['Tarama sonucu gelmedi. Biraz sonra tekrar deneyin.'], [btn('Tekrar dene', 'primary', start), btn('Kapat', 'ghost', close)]); return; }
+    step(['Telefon ağdan kayboldu.', 'Şimdi Wi-Fi’ı tekrar açın, telefon ev ağına bağlanınca aşağıdaki düğmeye basın.'], [btn('Wi-Fi’ı açtım', 'primary', on), btn('Vazgeç', 'ghost', close)]);
+  }
+  async function on() {
+    waiting('Telefon ağda aranıyor…');
+    let r;
+    try { r = await freshScan(backend, trackerId); } catch (e) { if (alive) step([`Tarama başlatılamadı: ${e.message}`], [btn('Kapat', 'ghost', close)]); return; }
+    if (!alive) return;
+    if (r === 'home') {
+      try { await markVerified(trackerId); } catch { /* the check itself worked */ }
+      step([h('p', { class: 'pv-ok' }, icon('check', 18), 'Doğrulandı: bu telefon sizin.'), 'Artık evde ya da dışarıda olduğunuz bu telefonla izlenir.'], [btn('Tamam', 'primary', close)]);
+    } else {
+      step(['Telefon ağda henüz görünmedi. Wi-Fi’a bağlandığından emin olup tekrar deneyin.'], [btn('Tekrar dene', 'primary', on), btn('Kapat', 'ghost', close)]);
+    }
+  }
+
+  const overlay = h('div', { class: 'pe-overlay', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Telefonu doğrula' },
+    h('div', { class: 'pe-sheet pv-sheet' },
+      h('header', { class: 'pe-head' }, h('h2', null, 'Telefonu doğrula'),
+        h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Kapat', onclick: close }, icon('close', 18))),
+      h('div', { class: 'pv-body' }, text, buttons)));
+  document.body.append(overlay);
+  start();
+}
+
 export function presenceCard(cleanup) {
   const b = () => store.backend;
   const body = h('div', { class: 'presence-body' }, h('p', { class: 'muted small' }, 'Yükleniyor…'));
   const intro = h('p', { class: 'muted small' },
-    'Telefonunuz ev Wi-Fi’ına bağlanınca evde, Wi-Fi’dan çıkınca (yaklaşık 10 dakika sonra) dışarıda sayılırsınız. Telefona ek uygulama gerekmez. Otomasyonlarda “Biri eve gelince” ve “Evde kim var” olarak kullanılır.');
+    'Telefonunuz ev Wi-Fi’ına bağlanınca evde, Wi-Fi’dan çıkınca (aşağıda seçtiğiniz süre kadar sonra) dışarıda sayılırsınız. Telefona ek uygulama gerekmez. Otomasyonlarda “Biri eve gelince” ve “Evde kim var” olarak kullanılır.');
   let alive = true;
   cleanup.push(() => { alive = false; });
 
@@ -66,6 +143,7 @@ export function presenceCard(cleanup) {
       body.replaceChildren(h('p', { class: 'muted small' }, `Telefon listesi okunamadı (yönetici hesabı gerekir): ${e.message}`));
       return;
     }
+    await loadData(VERIFIED).catch(() => null); // which phones were confirmed
     if (!alive) return;
     drawPeople(data);
   }
@@ -128,7 +206,10 @@ export function presenceCard(cleanup) {
           if (!confirm('Bu telefon artık bu kişiye ait sayılmasın mı?')) return;
           try { await b().unassignPhone(t); draw(); } catch (e) { toast(`Olmadı: ${e.message}`, 'error'); }
         });
-        return h('span', { class: 'presence-phone' }, icon(tr ? 'wifi' : 'smartphone', 13), label, remove);
+        const ok = tr && verifiedAt(t);
+        const check = tr && !ok ? h('button', { class: 'btn small ghost pv-btn', type: 'button', onclick: () => verifyPhone({ backend: b(), trackerId: t, label, person: p.name, onDone: draw }) }, 'Doğrula') : null;
+        return h('span', { class: `presence-phone${ok ? ' verified' : ''}` }, icon(tr ? 'wifi' : 'smartphone', 13), label,
+          ok ? h('span', { class: 'presence-new' }, '✓ doğrulandı') : null, check, remove);
       });
       return h('div', { class: 'presence-person' },
         h('span', { class: `presence-dot${st?.home ? ' home' : ''}`, 'aria-hidden': 'true' }),
@@ -155,6 +236,7 @@ export function presenceCard(cleanup) {
 
     body.replaceChildren(...[
       rows.length ? h('div', { class: 'presence-people' }, rows) : h('p', { class: 'muted small' }, 'Henüz kimsenin telefonu eklenmedi. Aşağıdan telefonunuzu bulup adınızı verin.'),
+      awayDelayRow(),
       h('h3', { class: 'presence-sub' }, 'Telefon olabilecek cihazlar'),
       h('p', { class: 'muted small' }, 'Telefonunuz evin Wi-Fi’ına bağlıyken listede “şu an Wi-Fi’da” yazar. iPhone’lar çoğu zaman “Apple cihazı” ya da “Özel adresli cihaz” olarak görünür. Emin değilseniz telefonun Wi-Fi’ını kapatıp “Yeniden tara”ya basın: kaybolan sizinkidir.'),
       h('div', { class: 'presence-free' }, phones.length ? phones.slice(0, 30).map((t) => freeRow(t, persons)) : h('p', { class: 'muted small' }, 'Henüz telefon görünmedi. Telefonunuzun Wi-Fi’ı açık olsun; tarama birkaç dakika sürer.')),
@@ -163,6 +245,31 @@ export function presenceCard(cleanup) {
       h('div', { class: 'btn-row' }, rescan),
       h('p', { class: 'muted small' }, 'iPhone’da Ayarlar → Wi-Fi → ev ağınız (i) → “Özel Wi-Fi Adresi” “Sabit” olmalı; “Dönüşümlü” seçiliyse telefon her gün başka bir cihaz gibi görünür. Android’de ev ağının ayarında “Cihaz MAC’i” ya da “Rastgele MAC” yerine sabit adres seçin.'),
     ].filter(Boolean));
+  }
+
+  // How long a phone must be gone before its person counts as away. A sleeping iPhone stops
+  // answering for a few minutes now and then, so short times give false "left home"s.
+  function awayDelayRow() {
+    const CHOICES = [[300, '5 dakika'], [600, '10 dakika'], [1200, '20 dakika (önerilen)'], [1800, '30 dakika'], [3600, '1 saat']];
+    const sel = h('select', { class: 'select', 'aria-label': 'Dışarıda sayılma süresi', disabled: true }, h('option', null, 'Okunuyor…'));
+    b().presenceAwayDelay().then((cur) => {
+      const list = cur != null && !CHOICES.some(([v]) => v === cur) ? [[cur, `${Math.round(cur / 60)} dakika`], ...CHOICES] : CHOICES;
+      sel.replaceChildren(...list.map(([v, l]) => h('option', { value: v, selected: v === cur }, l)));
+      sel.disabled = false;
+      if (cur != null && cur < 600) warn.hidden = false;
+    }).catch(() => { sel.replaceChildren(h('option', null, 'Okunamadı')); });
+    sel.addEventListener('change', async () => {
+      sel.disabled = true;
+      try { await b().setPresenceAwayDelay(Number(sel.value)); toast('Kaydedildi'); warn.hidden = Number(sel.value) >= 600; } catch (e) { toast(`Olmadı: ${e.message}`, 'error'); }
+      sel.disabled = false;
+    });
+    const warn = h('p', { class: 'presence-hint', hidden: true }, 'Bu süre kısa: telefon uyurken ağdan düşünce evdeyken "dışarıda" görünebilirsiniz. 20 dakika önerilir.');
+    return h('div', { class: 'presence-delay' },
+      h('div', { class: 'setting-row' },
+        h('div', { class: 'setting-text' }, h('strong', null, 'Dışarıda sayılma süresi'),
+          h('small', null, 'Telefon bu kadar süre ağda görünmezse kişi dışarıda sayılır. Telefonlar uyurken Wi-Fi’ı bir süre kapatabildiği için çok kısa olmasın.')),
+        sel),
+      warn);
   }
 
   function freeRow(t, persons) {
@@ -183,8 +290,9 @@ export function presenceCard(cleanup) {
       sel.disabled = true;
       try {
         await b().assignPhone(t.entity_id, person);
-        toast('Eklendi. Birkaç dakika içinde evde ya da dışarıda olarak görünür.');
-        draw();
+        toast('Eklendi. Şimdi bu telefonun gerçekten doğru telefon olduğunu doğrulayalım.');
+        const who = person.name || persons.find((x) => x.id === person.id)?.name;
+        verifyPhone({ backend: b(), trackerId: t.entity_id, label: labelOf(t), person: who, onDone: draw });
       } catch (e) { toast(`Olmadı: ${e.message}`, 'error'); sel.disabled = false; sel.value = ''; }
     });
     const details = [t.private ? 'özel adres (çoğu zaman telefon)' : null, now?.ip, t.mac].filter(Boolean).join(' · ');

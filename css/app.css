@@ -2597,3 +2597,16 @@ button.support-opt { font: inherit; text-align: left; cursor: pointer; width: 10
 .adblock-allow-form { display: flex; gap: 8px; }
 .adblock-allow-form .input { flex: 1; min-width: 0; }
 .adblock-hint[hidden] { display: none; }
+
+/* Evde kim var: verify a phone, away delay */
+.pv-sheet { width: min(520px, 100%); grid-template-rows: auto 1fr; }
+.pv-body { padding: 4px 18px 18px; display: grid; gap: 12px; }
+.pv-text p { margin: 0 0 8px; }
+.pv-text ol { margin: 0 0 8px; padding-left: 20px; display: grid; gap: 6px; }
+.pv-wait { display: flex; align-items: center; gap: 10px; font-weight: 650; }
+.pv-ok { display: flex; align-items: center; gap: 8px; color: #3ec882; font-weight: 700; }
+.pv-btn { padding: 2px 10px; min-height: 0; font-size: 12px; }
+.presence-phone.verified { border-color: rgb(62 200 130 / .5); }
+.presence-delay { margin: 12px 0 4px; }
+.presence-delay .select { max-width: 220px; }
+.presence-hint[hidden] { display: none; }
