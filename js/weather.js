@@ -45,8 +45,42 @@ export function placeLabel(p) {
   return [...new Set([p.name, p.admin2, p.admin1].filter(Boolean)), p.country].filter(Boolean).join(', ');
 }
 
-/** Places matching a name, for the Settings search; bigger places first (many villages share a name). */
+// Street addresses ("19 Mayıs Mah. Sinan Ercan Cad., Kadıköy") from OpenStreetMap's Nominatim;
+// the weather service only knows towns. Only the typed text is sent.
+async function searchAddresses(query) {
+  const url = new URL('https://nominatim.openstreetmap.org/search');
+  url.search = new URLSearchParams({ q: query, format: 'jsonv2', addressdetails: '1', limit: '6', 'accept-language': 'tr' });
+  const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+  if (!res.ok) return [];
+  const list = await res.json();
+  return (list || []).map((r) => {
+    const a = r.address || {};
+    const street = [a.road, a.house_number].filter(Boolean).join(' ');
+    const area = a.suburb || a.neighbourhood || a.quarter || '';
+    return {
+      name: street || area || r.name || String(r.display_name || '').split(',')[0],
+      admin2: [street ? area : '', a.town || a.city_district || a.county || ''].filter(Boolean).join(', '),
+      admin1: a.province || a.state || a.city || '', country: a.country || '',
+      latitude: Math.round(Number(r.lat) * 100000) / 100000, longitude: Math.round(Number(r.lon) * 100000) / 100000,
+      timezone: '', population: 0, address: true,
+    };
+  }).filter((p) => Number.isFinite(p.latitude) && Number.isFinite(p.longitude));
+}
+
+/** Places matching a name, for the Settings search: street addresses first, then towns (bigger first). */
 export async function searchPlaces(query) {
+  const [addresses, towns] = await Promise.all([searchAddresses(query).catch(() => []), searchTowns(query).catch(() => [])]);
+  if (!addresses.length && !towns.length) await searchTowns(query); // surfaces the error, if any
+  const seen = new Set();
+  return [...addresses, ...towns].filter((p) => {
+    const k = `${p.latitude.toFixed(3)},${p.longitude.toFixed(3)}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  }).slice(0, 10);
+}
+
+async function searchTowns(query) {
   const url = new URL(GEO);
   url.search = new URLSearchParams({ name: query, count: '8', language: 'tr', format: 'json' });
   const res = await fetch(url, { signal: AbortSignal.timeout(8000) });

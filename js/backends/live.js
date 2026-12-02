@@ -390,10 +390,11 @@ export function createLiveBackend(hassUrl) {
       document.removeEventListener('visibilitychange', onVisible);
       if (ws) ws.close();
     },
-    callService(domain, service, data = {}, target) {
+    // timeout: for actions that answer only when done (an update can take many minutes).
+    callService(domain, service, data = {}, target, timeout) {
       const msg = { type: 'call_service', domain, service, service_data: data };
       if (target) msg.target = target;
-      return send(msg);
+      return timeout ? send(msg, timeout) : send(msg);
     },
     async fetchHistory(ids, startIso, endIso) {
       const res = await send({
@@ -796,6 +797,18 @@ export function createLiveBackend(hassUrl) {
       // A switched-on scanner entity comes alive when the scanner reloads.
       const entry = await this.presenceEntry();
       if (entry && e?.disabled_by) { try { await rest('POST', `config/config_entries/entry/${entry.entry_id}/reload`); } catch { /* reloads by itself */ } }
+    },
+    // Removes a Home Assistant app phone (its mobile_app connection) from Home Assistant.
+    async removeAppPhone(trackerId) {
+      await this.unassignPhone(trackerId).catch(() => {});
+      const reg = await send({ type: 'config/entity_registry/list' });
+      const e = reg.find((x) => x.entity_id === trackerId);
+      if (!e?.device_id) throw new Error('telefon bulunamadı');
+      const dev = (await send({ type: 'config/device_registry/list' })).find((d) => d.id === e.device_id);
+      const all = await send({ type: 'config_entries/get' });
+      const entries = (dev?.config_entries || []).filter((id) => (all || []).some((x) => x.entry_id === id && x.domain === 'mobile_app'));
+      if (!entries.length) throw new Error('bu telefonun Home Assistant uygulaması bağlantısı bulunamadı');
+      for (const id of entries) await rest('DELETE', `config/config_entries/entry/${id}`);
     },
     async unassignPhone(trackerId) {
       const { storage = [] } = await send({ type: 'person/list' });

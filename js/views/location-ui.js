@@ -26,7 +26,7 @@ export function locationCard(cleanup) {
   const results = h('div', { class: 'place-results', role: 'list' });
 
   // ---- searching for a place ----
-  const input = h('input', { class: 'input', id: 'place-search', type: 'search', placeholder: 'Şehir, ilçe ya da köy ara', autocomplete: 'off', enterkeyhint: 'search' });
+  const input = h('input', { class: 'input', id: 'place-search', type: 'search', placeholder: 'Adres ara: mahalle, cadde, ilçe…', autocomplete: 'off', enterkeyhint: 'search' });
   const searchBtn = h('button', { class: 'btn small', type: 'submit' }, icon('search', 14), 'Ara');
   const form = h('form', { class: 'place-search' },
     h('label', { for: 'place-search', class: 'sr-only' }, 'Konum ara'), input, searchBtn);
@@ -56,6 +56,16 @@ export function locationCard(cleanup) {
     await setWeatherLocation(p);
     draw();
     if (currentWeather()) toast(`Konum: ${placeLabel(p)}`);
+    // The real home: Home Assistant's own home location (sunrise/sunset, "who is home") moves too.
+    if (store.backend?.mode === 'live') {
+      try {
+        await store.backend.setHomeLocation(p.latitude, p.longitude);
+        toast('Evin konumu Home Assistant’ta da güncellendi');
+      } catch (err) {
+        toast(`Home Assistant’taki ev konumu değiştirilemedi: ${err.message}. Bunun için yönetici girişi gerekir.`, 'error');
+      }
+      draw();
+    }
   }
 
   // ---- this device's location (needs a secure page: localhost or https) ----
@@ -67,13 +77,19 @@ export function locationCard(cleanup) {
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         hereBtn.disabled = false;
-        choose({ name: 'Bulunduğum konum', latitude: Math.round(pos.coords.latitude * 1000) / 1000, longitude: Math.round(pos.coords.longitude * 1000) / 1000 });
+        // Computers often guess from the internet connection, kilometres off: then ask for the address.
+        const acc = Math.round(pos.coords.accuracy || 0);
+        if (acc > 500) {
+          toast(`Bu cihazın konumu kaba (±${acc >= 1000 ? `${Math.round(acc / 1000)} km` : `${acc} m`}). Adresi arayın ya da bunu evdeyken telefondan yapın.`, 'error');
+          return;
+        }
+        choose({ name: 'Bulunduğum konum', latitude: Math.round(pos.coords.latitude * 100000) / 100000, longitude: Math.round(pos.coords.longitude * 100000) / 100000 });
       },
       (err) => {
         hereBtn.disabled = false;
         toast(err.code === 1 ? 'Konum izni verilmedi; şehri arayarak seçebilirsiniz.' : 'Konum bulunamadı; şehri arayarak seçin.', 'error');
       },
-      { timeout: 12000, maximumAge: 10 * 60 * 1000 },
+      { timeout: 15000, maximumAge: 0, enableHighAccuracy: true },
     );
   });
   const refreshBtn = h('button', { class: 'btn small ghost', type: 'button' }, icon('refresh', 14), 'Yenile');
@@ -83,9 +99,25 @@ export function locationCard(cleanup) {
 
   // ---- live mode: the hub's own home location ----
   const hubBtn = h('button', { class: 'btn small', type: 'button' }, icon('home', 14), 'Merkezin konumunu da güncelle');
-  const hubRow = h('div', { class: 'stack hub-location' },
-    h('p', { class: 'muted small' }, 'Merkez (Home Assistant) kendi hava durumunu ve gün doğumu/batımı zamanlarını kendi konumuna göre hesaplar. Otomasyonların da aynı yere göre çalışması için merkezin konumunu buraya taşıyın.'),
-    h('div', { class: 'btn-row' }, hubBtn));
+  const hubText = h('p', { class: 'muted small' });
+  const hubRow = h('div', { class: 'stack hub-location' }, hubText, h('div', { class: 'btn-row' }, hubBtn));
+  // Where Home Assistant thinks the home is (zone.home): sunrise/sunset and "who is home" use it.
+  const paintHub = (loc) => {
+    const z = store.get('zone.home')?.attributes;
+    if (!z || !Number.isFinite(z.latitude) || !loc) { hubText.textContent = 'Merkez (Home Assistant) gün doğumu/batımı ve “evde” bilgisini kendi kayıtlı ev konumuna göre hesaplar.'; hubBtn.hidden = false; return; }
+    const R = 6371000, rad = (d) => (d * Math.PI) / 180;
+    const dLat = rad(loc.latitude - z.latitude), dLon = rad(loc.longitude - z.longitude);
+    const m = 2 * R * Math.asin(Math.sqrt(Math.sin(dLat / 2) ** 2 + Math.cos(rad(z.latitude)) * Math.cos(rad(loc.latitude)) * Math.sin(dLon / 2) ** 2));
+    const map = h('a', { href: `https://www.openstreetmap.org/?mlat=${z.latitude}&mlon=${z.longitude}#map=17/${z.latitude}/${z.longitude}`, target: '_blank', rel: 'noopener' }, 'haritada gör');
+    if (m <= 300) {
+      hubText.replaceChildren(icon('check', 14), ' Home Assistant’taki ev konumu bununla aynı (', map, ').');
+      hubBtn.hidden = true;
+    } else {
+      const far = m >= 10000 ? `${Math.round(m / 1000).toLocaleString('tr-TR')} km` : m >= 1000 ? `${(m / 1000).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} km` : `${Math.round(m)} m`;
+      hubText.replaceChildren(h('strong', { class: 'warn-text' }, `Home Assistant’taki ev konumu buradan ${far} uzakta`), ' (', map, '). Telefonlar evdeyken “dışarıda” görünebilir; aşağıdaki düğmeyle eşitleyin.');
+      hubBtn.hidden = false;
+    }
+  };
   hubBtn.addEventListener('click', async () => {
     const loc = weatherLocation();
     if (!loc) return;
@@ -94,6 +126,7 @@ export function locationCard(cleanup) {
     try {
       await store.backend.setHomeLocation(loc.latitude, loc.longitude);
       toast('Merkezin konumu güncellendi');
+      setTimeout(draw, 1500);
     } catch (err) {
       toast(`Merkezin konumu değiştirilemedi: ${err.message}. Bunun için yönetici girişi gerekir.`, 'error');
     } finally {
@@ -111,6 +144,7 @@ export function locationCard(cleanup) {
     refreshBtn.hidden = !loc;
     clearBtn.hidden = !loc;
     hubRow.hidden = !(loc && live);
+    if (loc && live) paintHub(loc);
     if (!loc) { now.replaceChildren(); return; }
     if (!r) {
       const err = weatherError();

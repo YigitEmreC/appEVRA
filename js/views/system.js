@@ -66,15 +66,39 @@ export function updatesCard(cleanup) {
     if (!confirm(`${titleOf(s)} ${s.attributes.latest_version || ''} sürümüne güncellensin mi?${rank(s) <= 2 ? ' Home Assistant güncelleme sırasında birkaç dakika ulaşılamaz olur; Evra kendisi yeniden bağlanır.' : ''}`)) return;
     btn.disabled = true;
     const data = has(s, F_BACKUP) && backupBox.checked ? { backup: true } : {};
+    const id = s.entity_id, name = titleOf(s), target = s.attributes.latest_version;
+    toast(`${name} güncelleniyor…`);
     try {
-      await store.backend.callService('update', 'install', data, { entity_id: s.entity_id });
-      toast(`${titleOf(s)} güncelleniyor`);
+      // Home Assistant answers only when the update is done: wait up to 30 minutes.
+      await store.backend.callService('update', 'install', data, { entity_id: id }, 30 * 60 * 1000);
+      watchUpdate(id, name, target, true);
     } catch (e) {
-      // Home Assistant's own update drops the connection while it restarts; that isn't a failure.
-      if (rank(s) <= 2 && /bağlı değil|yanıt vermedi|closed|lost/i.test(e.message)) toast(`${titleOf(s)} güncelleniyor; Home Assistant yeniden başlayınca Evra kendisi bağlanır`);
-      else { toast(`${titleOf(s)} güncellenemedi: ${e.message}`, 'error'); btn.disabled = false; }
+      // A lost connection or a late answer isn't a failure: Home Assistant restarts while it updates
+      // itself, and long updates outlast the answer. The update's own state says how it went.
+      if (/bağlı değil|bağlantı koptu|yanıt vermedi|closed|lost|timeout/i.test(e.message)) watchUpdate(id, name, target, false);
+      else { toast(`${name} güncellenemedi: ${e.message}`, 'error'); btn.disabled = false; }
     }
   };
+  // Says how an update ended, from the update entity itself (after Home Assistant is back).
+  function watchUpdate(id, name, target, answered) {
+    const started = Date.now();
+    let quietSince = null;
+    const check = () => {
+      const st = store.get(id);
+      const done = st && (st.state === 'off' || (target && st.attributes?.installed_version === target));
+      if (done) { toast(`${name} güncellendi${target ? ` (${target})` : ''}`); return; }
+      const connected = store.status.state === 'connected';
+      const running = st && inProgress(st);
+      // Back, not updating any more, and still old for 2 minutes: it really didn't work.
+      if (connected && st && !running) { quietSince ??= Date.now(); } else quietSince = null;
+      if (quietSince && Date.now() - quietSince > (answered ? 15000 : 120000)) {
+        toast(`${name} güncellenemedi. Ayarlar → Ana Sistem → Güncellemeler’den tekrar deneyin; olmazsa Destek’ten yazın.`, 'error');
+        return;
+      }
+      if (Date.now() - started < 45 * 60 * 1000) setTimeout(check, 5000);
+    };
+    setTimeout(check, answered ? 1500 : 10000);
+  }
   const skip = async (s) => {
     if (!confirm(`${titleOf(s)} ${s.attributes.latest_version || ''} sürümü atlansın mı? Bir sonraki sürüm çıkınca yine görünür.`)) return;
     try { await store.backend.callService('update', 'skip', {}, { entity_id: s.entity_id }); toast(`${titleOf(s)} ${s.attributes.latest_version} atlandı`); } catch (e) { toast(`Atlanamadı: ${e.message}`, 'error'); }

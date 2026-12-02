@@ -41,26 +41,30 @@ function metres(a, b) {
 }
 const distanceText = (m) => (m >= 10000 ? `${Math.round(m / 1000).toLocaleString('tr-TR')} km` : m >= 1000 ? `${(m / 1000).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} km` : `${Math.round(m)} m`);
 
-/**
- * A phone with the Home Assistant app far from the home's saved place: almost always the
- * home's location is wrong (the Pi was set up somewhere else, or never placed), so the phone
- * never counts as home. { phone, distance, lat, lon, radius } for the nearest such phone, or null.
- */
-export function homeZoneProblem(apps) {
+/** Where each app phone is compared with the home's saved place: [{ phone, entity_id, distance, lat, lon, accuracy }]. */
+export function phoneDistances(apps) {
   const z = store.get('zone.home')?.attributes;
-  if (!z || !Number.isFinite(z.latitude) || !Number.isFinite(z.longitude)) return null;
+  if (!z || !Number.isFinite(z.latitude) || !Number.isFinite(z.longitude)) return [];
   const home = { lat: z.latitude, lon: z.longitude };
-  const radius = Number(z.radius) || 100;
-  let worst = null;
-  for (const t of apps) {
+  return apps.map((t) => {
     const st = store.get(t.entity_id);
     const lat = Number(st?.attributes?.latitude), lon = Number(st?.attributes?.longitude);
-    if (!Number.isFinite(lat) || !Number.isFinite(lon) || st?.state === 'home') continue;
-    const d = metres(home, { lat, lon });
-    // Far beyond a walk round the block: a wrong home location, not someone out shopping.
-    if (d > 20000 && (!worst || d < worst.distance)) worst = { phone: t.name, distance: d, lat, lon, radius };
-  }
-  return worst;
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+    return { phone: t.name, entity_id: t.entity_id, distance: metres(home, { lat, lon }), lat, lon, accuracy: Number(st.attributes.gps_accuracy) || null };
+  }).filter(Boolean);
+}
+
+/**
+ * The home's saved place looks wrong: no phone is anywhere near it (one far away could just be
+ * travelling, so it's only a problem when none is close). Returns the phones with their
+ * distances so the person picks the one that's at home now, or null.
+ */
+export function homeZoneProblem(apps) {
+  const list = phoneDistances(apps);
+  if (!list.length) return null;
+  if (list.some((x) => x.distance <= 2000)) return null;
+  if (!list.some((x) => x.distance > 20000)) return null;
+  return list.sort((x, y) => x.distance - y.distance);
 }
 
 /** "Evde: Ayşe, Can" / "Evde kimse yok", or null when nobody's phone is set up. */
@@ -211,17 +215,27 @@ export function presenceCard(cleanup) {
         const label = tr ? `${labelOf(tr)} (Wi-Fi)` : app?.name || store.get(t)?.attributes?.friendly_name || t.replace(/^device_tracker\./, '');
         const remove = h('button', { class: 'icon-btn', type: 'button', title: 'Bu telefonu kaldır', 'aria-label': 'Bu telefonu kaldır' }, icon('close', 14));
         remove.addEventListener('click', async () => {
-          if (!confirm('Bu telefon artık bu kişiye ait sayılmasın mı?')) return;
+          if (app) {
+            const choice = prompt(`“${label}” için ne yapılsın?\n1 = Yalnızca bu kişiden ayır\n2 = Telefonu Home Assistant’tan tamamen sil (yeniden bağlamak için)`, '1');
+            if (choice === '2') { removeAppPhone(app); return; }
+            if (choice !== '1') return;
+          } else if (!confirm('Bu telefon artık bu kişiye ait sayılmasın mı?')) return;
           try { await b().unassignPhone(t); draw(); } catch (e) { toast(`Olmadı: ${e.message}`, 'error'); }
         });
-        return h('span', { class: `presence-phone${tr ? '' : ' verified'}` }, icon(tr ? 'wifi' : 'smartphone', 13), label, remove);
+        // The app's phone that never sent a place: location access isn't "Always".
+        const st = store.get(t);
+        const noGps = !tr && st && !Number.isFinite(Number(st.attributes?.latitude));
+        return h('span', { class: `presence-phone${tr ? '' : ' verified'}${noGps ? ' nogps' : ''}`, title: noGps ? 'Bu telefon konum göndermiyor' : '' }, icon(tr ? 'wifi' : 'smartphone', 13), label, noGps ? icon('alert', 13) : null, remove);
       });
       return h('div', { class: 'presence-person' },
         h('span', { class: `presence-dot${st?.home ? ' home' : ''}`, 'aria-hidden': 'true' }),
         h('div', { class: 'presence-who' },
           h('strong', null, p.name),
           h('small', { class: 'muted' }, st ? (st.home ? `evde · ${relTime(st.since)}` : `dışarıda · ${relTime(st.since)}`) : 'bekleniyor…'),
-          viaApp ? null : h('small', { class: 'presence-hint' }, 'Yalnızca Wi-Fi ile izleniyor: telefon uyurken “dışarıda” görünebilir. Telefonuna Home Assistant uygulamasını kurun.')),
+          viaApp ? null : h('small', { class: 'presence-hint' }, 'Yalnızca Wi-Fi ile izleniyor: telefon uyurken “dışarıda” görünebilir. Telefonuna Home Assistant uygulamasını kurun.'),
+          (p.device_trackers || []).some((t) => apps.some((x) => x.entity_id === t) && !Number.isFinite(Number(store.get(t)?.attributes?.latitude)))
+            ? h('small', { class: 'presence-hint' }, 'Telefon konum göndermiyor: Home Assistant uygulamasında konum izni “Her zaman” ve “Hassas konum” açık olmalı (iPhone: Ayarlar → Home Assistant → Konum). Sonra uygulamayı açıp aşağı çekerek yenileyin.')
+            : null),
         h('div', { class: 'presence-phones' }, phones));
     });
 
@@ -258,17 +272,22 @@ export function presenceCard(cleanup) {
     const zone = homeZoneProblem(apps);
     let zoneBox = null;
     if (zone) {
-      const fix = h('button', { class: 'btn small primary', type: 'button' }, icon('pin', 14), `Evin konumunu “${zone.phone}” telefonunun yeri yap`);
-      fix.addEventListener('click', async () => {
-        if (!confirm(`Şu an evde misiniz? Evin konumu “${zone.phone}” telefonunun şu anki yeri olarak kaydedilecek. Hava durumu, gün doğumu/batımı otomasyonları ve “evde” bilgisi buna göre çalışır.`)) return;
-        fix.disabled = true;
-        try { await b().setHomeLocation(zone.lat, zone.lon); toast('Evin konumu güncellendi. Telefonlar bir iki dakika içinde “evde” görünür.'); setTimeout(draw, 3000); }
-        catch (e) { toast(`Olmadı (yönetici hesabı gerekir): ${e.message}`, 'error'); fix.disabled = false; }
+      // One button per phone, with how far it is: only the one that's at home right now should be used
+      // (another may be travelling).
+      const pick = zone.map((x) => {
+        const btn = h('button', { class: 'btn small', type: 'button' }, icon('pin', 14), `${x.phone} şu an evde`, h('small', null, ` · ${distanceText(x.distance)} uzakta`));
+        btn.addEventListener('click', async () => {
+          if (!confirm(`“${x.phone}” şu an evde mi? Evin konumu bu telefonun şu anki yeri olarak kaydedilecek. Hava durumu, gün doğumu/batımı ve “evde” bilgisi buna göre çalışır.`)) return;
+          btn.disabled = true;
+          try { await b().setHomeLocation(x.lat, x.lon); toast('Evin konumu güncellendi. Telefonlar bir iki dakika içinde “evde” görünür.'); setTimeout(draw, 3000); }
+          catch (e) { toast(`Olmadı (yönetici hesabı gerekir): ${e.message}`, 'error'); btn.disabled = false; }
+        });
+        return btn;
       });
       zoneBox = h('div', { class: 'hint warn presence-zone' }, icon('alert', 16), h('div', null,
-        h('strong', null, 'Evin kayıtlı konumu yanlış görünüyor'),
-        h('p', null, `“${zone.phone}” telefonu evin Home Assistant’ta kayıtlı yerinden ${distanceText(zone.distance)} uzakta. Ev konumu yanlışsa telefon Wi-Fi’da bile “dışarıda” görünür. Şu an evdeyseniz düğmeye basın; değilseniz evdeyken basın ya da Ayarlar → Ev → Konum’dan evi seçip “Merkezin konumunu da güncelle”ye basın.`),
-        fix));
+        h('strong', null, 'Hiçbir telefon evin kayıtlı konumunun yakınında değil'),
+        h('p', null, 'Evin Home Assistant’taki konumu yanlış olabilir (örneğin Ana Sistem başka bir evde kurulduysa). Konum yanlışsa telefonlar Wi-Fi’da bile “dışarıda” görünür. En doğrusu: Ayarlar → Ev → Konum’da adresinizi arayıp seçin. Ya da şu an evde olan telefonu seçin (yurt dışındaki bir telefonu seçmeyin):'),
+        h('div', { class: 'btn-row' }, pick)));
     }
 
     body.replaceChildren(...[
@@ -279,6 +298,14 @@ export function presenceCard(cleanup) {
       h('div', { class: 'btn-row' }, addBtn),
       wifi,
     ].filter(Boolean));
+  }
+
+  // Removes a phone with the Home Assistant app from Home Assistant, so it can be connected again
+  // (in the app: sign out of the server, then add it again).
+  async function removeAppPhone(t) {
+    if (!confirm(`“${t.name}” Home Assistant’tan silinsin mi?\n\nYeniden bağlamak için telefonda Home Assistant uygulaması → Ayarlar → Companion App → sunucu → “Sunucuyu sil/Çıkış yap”, sonra uygulamayı açıp yeniden giriş yapın.`)) return;
+    try { await b().removeAppPhone(t.entity_id); toast(`${t.name} silindi`); draw(); }
+    catch (e) { toast(`Silinemedi (yönetici hesabı gerekir): ${e.message}`, 'error'); }
   }
 
   // A phone with the Home Assistant app: its own name, and who it belongs to.
@@ -293,11 +320,13 @@ export function presenceCard(cleanup) {
       try { await b().assignPhone(t.entity_id, person); toast('Eklendi'); draw(); } catch (e) { toast(`Olmadı: ${e.message}`, 'error'); sel.disabled = false; sel.value = ''; }
     });
     const st = store.get(t.entity_id);
+    const del = h('button', { class: 'icon-btn danger', type: 'button', title: 'Telefonu sil', 'aria-label': `${t.name}: telefonu sil` }, icon('trash', 16));
+    del.addEventListener('click', () => removeAppPhone(t));
     return h('div', { class: 'presence-free-row' }, icon('smartphone', 16),
       h('div', { class: 'presence-who' }, h('strong', null, t.name,
         st?.state === 'home' ? h('span', { class: 'presence-new' }, 'evde') : null),
         h('small', { class: 'muted' }, t.model || 'Home Assistant uygulaması')),
-      sel);
+      sel, del);
   }
 
   // How long a phone must be gone before its person counts as away. A sleeping iPhone stops

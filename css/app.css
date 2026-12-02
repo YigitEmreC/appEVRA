@@ -2619,3 +2619,8 @@ button.support-opt { font: inherit; text-align: left; cursor: pointer; width: 10
 
 .presence-zone { margin: 4px 0 12px; }
 .presence-zone p { margin: 4px 0 8px; }
+.warn-text { color: var(--warn, #e0961c); }
+
+.presence-phone.nogps { border-color: rgb(224 150 28 / .6); }
+.presence-phone.nogps .icon:nth-of-type(2) { color: #e0961c; }
+.presence-zone .btn-row { flex-wrap: wrap; }
