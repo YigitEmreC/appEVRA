@@ -190,6 +190,45 @@ export function presenceCard(cleanup) {
     return st ? { home: st.state === 'home', ip: st.attributes?.ip || null } : null;
   };
   let shownAll = false;
+  // Kept across redraws (the card redraws itself every few seconds).
+  let wifiOpen = null;
+  const openDiag = new Set();
+
+  // What each of a person's phones says right now, and so why they count as home or away.
+  function diagnose(p, trackers, apps) {
+    const z = store.get('zone.home')?.attributes;
+    const lines = (p.device_trackers || []).map((t) => {
+      const st = store.get(t);
+      const tr = trackers.find((x) => x.entity_id === t);
+      const app = apps.find((x) => x.entity_id === t);
+      const name = tr ? `${labelOf(tr)} (Wi-Fi)` : app?.name || t;
+      const when = st ? relTime(st.last_updated || st.last_changed) : null;
+      let say, ok = false;
+      if (!st || st.state === 'unavailable') {
+        say = tr ? 'Home Assistant bu cihazı henüz taramadı ya da cihaz kapalı. Birkaç dakika bekleyin; değişmezse “Yeniden tara”.' : 'Home Assistant’ta görünmüyor; telefon silinmiş olabilir.';
+      } else if (tr) {
+        const seen = st.attributes?.last_time_reachable;
+        if (st.state === 'home') { ok = true; say = `Wi-Fi’da görülüyor${st.attributes?.ip ? ` (${st.attributes.ip})` : ''}.`; }
+        else say = `Ana Sistem bu telefonu ${seen ? relTime(seen) : when} beri ev ağında görmüyor. Telefon Wi-Fi’dayken de böyleyse telefonun “özel Wi-Fi adresi” değişmiştir: iPhone → Ayarlar → Wi-Fi → ev ağı (i) → Özel Wi-Fi Adresi → Kapalı (ya da Sabit), sonra listeden telefonu yeniden seçin.`;
+      } else {
+        const lat = Number(st.attributes?.latitude), lon = Number(st.attributes?.longitude);
+        if (st.state === 'home') { ok = true; say = 'Uygulama “evde” diyor.'; }
+        else if (!Number.isFinite(lat)) say = 'Uygulama konum göndermiyor (izin “Her zaman” ve “Hassas konum” değil). Konumsuz uygulama evde olduğunuzu bilemez; Wi-Fi ile de ekleyin.';
+        else if (z && Number.isFinite(z.latitude)) {
+          const d = metres({ lat: z.latitude, lon: z.longitude }, { lat, lon });
+          say = `Uygulamaya göre evden ${distanceText(d)} uzakta (ev bölgesi ${Math.round(z.radius || 100)} m${st.attributes?.gps_accuracy ? `, konum hassasiyeti ±${Math.round(st.attributes.gps_accuracy)} m` : ''}).`;
+        } else say = 'Uygulama “dışarıda” diyor.';
+      }
+      return h('li', { class: ok ? 'ok' : '' }, h('strong', null, name), ` · ${st?.state || '–'}${when ? ` · ${when}` : ''}`, h('br'), h('span', null, say));
+    });
+    const box = h('details', { class: 'presence-diag' },
+      h('summary', null, 'Neden evde / dışarıda?'),
+      h('ul', null, lines),
+      h('p', { class: 'muted small' }, 'Kişi, telefonlarından biri “evde” deyince evde sayılır. Uygulama konum gönderiyorsa onun yeri, Wi-Fi’dan eklenen telefon ağda görülüyorsa Wi-Fi yeterlidir.'));
+    if (openDiag.has(p.id)) box.open = true;
+    box.addEventListener('toggle', () => { if (box.open) openDiag.add(p.id); else openDiag.delete(p.id); });
+    return box;
+  }
 
   function drawPeople({ trackers, apps = [], people: persons, scanner }) {
     // Home Assistant adds the scanner's devices switched off; switched on, they say whether
@@ -236,7 +275,8 @@ export function presenceCard(cleanup) {
           (p.device_trackers || []).some((t) => apps.some((x) => x.entity_id === t) && !Number.isFinite(Number(store.get(t)?.attributes?.latitude)))
             ? h('small', { class: 'presence-hint' }, 'Telefon konum göndermiyor: Home Assistant uygulamasında konum izni “Her zaman” ve “Hassas konum” açık olmalı (iPhone: Ayarlar → Home Assistant → Konum). Sonra uygulamayı açıp aşağı çekerek yenileyin.')
             : null),
-        h('div', { class: 'presence-phones' }, phones));
+        h('div', { class: 'presence-phones' }, phones),
+        diagnose(p, trackers, apps));
     });
 
     // The devices nobody has claimed yet: phones first, those on the Wi-Fi now at the top.
@@ -256,7 +296,7 @@ export function presenceCard(cleanup) {
     // Phones with the Home Assistant app that nobody has yet.
     const freeApps = apps.filter((t) => !owner.has(t.entity_id));
     const addBtn = h('button', { class: 'btn primary', type: 'button', onclick: () => addPhoneGuide({ backend: b(), persons, onDone: draw }) }, icon('plus', 16), 'Telefon ekle');
-    const wifi = h('details', { class: 'presence-more presence-wifi' },
+    const wifi = h('details', { class: 'presence-more presence-wifi', open: wifiOpen ?? (trackers.some((t) => owner.has(t.entity_id)) || !apps.length) },
       h('summary', null, 'Ek yöntem: Wi-Fi taraması (isteğe bağlı)'),
       h('p', { class: 'muted small' }, 'Uygulama kurulmayan telefonlar için: Ana Sistem ev ağını tarar. Telefonlar uyurken ağdan düşebildiği için tek başına uygulama kadar güvenilir değildir; uygulamayla birlikte kullanınca kişi, ikisinden biri “evde” dedikçe evde sayılır.'),
       ...(scanner ? [
@@ -290,6 +330,7 @@ export function presenceCard(cleanup) {
         h('div', { class: 'btn-row' }, pick)));
     }
 
+    wifi.addEventListener('toggle', () => { wifiOpen = wifi.open; });
     body.replaceChildren(...[
       zoneBox,
       rows.length ? h('div', { class: 'presence-people' }, rows) : h('p', { class: 'muted small' }, 'Henüz kimsenin telefonu eklenmedi.'),
@@ -388,6 +429,13 @@ export function presenceCard(cleanup) {
   }
 
   // Draws now and again whenever the connection changes (onStatus calls it straight away).
+  const tick = setInterval(() => {
+    if (!alive || document.hidden) return;
+    if (body.contains(document.activeElement) && document.activeElement.tagName === 'SELECT') return;
+    if (document.querySelector('.pe-overlay')) return;
+    draw();
+  }, 15000);
+  cleanup.push(() => clearInterval(tick));
   let lastState = null;
   const off = store.onStatus((st) => { if (alive && st.state !== lastState) { lastState = st.state; draw(); } });
   if (typeof off === 'function') cleanup.push(off);

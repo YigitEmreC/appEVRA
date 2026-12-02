@@ -20,13 +20,11 @@ async function applyAllow(sites) {
   const cur = cachedData(ALLOW_KEY) || (await loadData(ALLOW_KEY)) || {};
   const call = (svc, data) => store.backend.callService('adguard', svc, data);
   if (cur.url) { try { await call('remove_url', { url: cur.url }); } catch { /* already gone */ } }
-  let url = null;
-  if (sites.length) {
-    url = `${websiteOrigin() || 'https://evrasmarthome.com'}/api/adblock-allow?s=${encodeURIComponent(sites.join(','))}`;
-    await call('add_url', { name: 'Evra izin verilen siteler', url });
-    try { await call('refresh', { force: true }); } catch { /* AdGuard refreshes it by itself */ }
-  }
-  await saveData(ALLOW_KEY, { sites, url });
+  // Always there (also with no allowed sites): it also keeps phones from going round the Pi's DNS.
+  const url = `${websiteOrigin() || 'https://evrasmarthome.com'}/api/adblock-allow?s=${encodeURIComponent(sites.join(','))}`;
+  await call('add_url', { name: 'Evra', url });
+  try { await call('refresh', { force: true }); } catch { /* AdGuard refreshes it by itself */ }
+  await saveData(ALLOW_KEY, { sites, url, v: 2 });
 }
 
 export function adblockCard(cleanup) {
@@ -93,7 +91,11 @@ export function adblockCard(cleanup) {
       allowInput.value = '';
       saveSites([...sites, site]);
     });
-    loadData(ALLOW_KEY).then((v) => { if (v?.sites) { sites = [...v.sites]; paintAllow(); } }).catch(() => {});
+    loadData(ALLOW_KEY).then((v) => {
+      if (v?.sites) { sites = [...v.sites]; paintAllow(); }
+      // Homes set up before the list carried the no-settings rules get it once, by themselves.
+      if (!v || v.v !== 2) applyAllow(v?.sites || []).catch(() => { /* tried again next time */ });
+    }).catch(() => {});
     paintAllow();
     stopWatch();
     stopWatch = store.watch([st.protection, st.blocked, st.ratio, st.queries].filter(Boolean), () => {

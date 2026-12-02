@@ -2624,3 +2624,8 @@ button.support-opt { font: inherit; text-align: left; cursor: pointer; width: 10
 .presence-phone.nogps { border-color: rgb(224 150 28 / .6); }
 .presence-phone.nogps .icon:nth-of-type(2) { color: #e0961c; }
 .presence-zone .btn-row { flex-wrap: wrap; }
+
+.presence-diag { flex-basis: 100%; margin-top: 4px; font-size: 13px; }
+.presence-diag > summary { cursor: pointer; color: var(--muted); font-weight: 650; }
+.presence-diag ul { margin: 6px 0; padding-left: 18px; display: grid; gap: 6px; }
+.presence-diag li.ok strong { color: #3ec882; }
