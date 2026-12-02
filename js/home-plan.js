@@ -4,14 +4,15 @@
 //
 //   { v: 1, floors: { [floorKey]: { [area_id]: { x, y, w, d, type? } } } }   metres; floorKey '_' = no floor
 //
-// The plan editor (openPlanEditor) is a top-down drawing: drag a room to move it, drag its
-// corner to resize it, or type the sizes; a live 3D preview shows the result.
+// The plan editor (openPlanEditor) is a top-down drawing: drag a room and it sticks to the walls
+// of the rooms next to it; let it go on top of another and it slides to the nearest free spot.
+// Sizes come from a few buttons (or the corner handle, or typed in); a live 3D preview shows it.
 
 import { h, toast } from './util.js';
 import { icon } from './icons.js';
 import { loadData, saveData, cachedData, onData } from './appdata.js';
 import { roomType } from './rooms.js';
-import { homeModel, autoLayout } from './home-model.js';
+import { homeModel, autoLayout, furnitureSets } from './home-model.js';
 
 const KEY = 'homePlan';
 const fk = (floorKey) => (floorKey == null ? '_' : String(floorKey));
@@ -42,8 +43,9 @@ const hit = (a, b) => a.x < b.x + b.w - 0.01 && b.x < a.x + a.w - 0.01 && a.y < 
  * drew them. onSaved() is called after saving (or resetting).
  */
 export function openPlanEditor({ rects, floorKey, floorName, onSaved }) {
-  const rooms = rects.map((r) => ({ ...r, auto: !planFor(floorKey)[r.id]?.type, nameType: roomType(r.name) }));
+  const rooms = rects.map((r) => ({ ...r, look: Number.isInteger(r.look) ? r.look : planFor(floorKey)[r.id]?.look, auto: !planFor(floorKey)[r.id]?.type, nameType: roomType(r.name) }));
   let picked = rooms[0]?.id || null;
+  let moreOpen = false;
   const NS = 'http://www.w3.org/2000/svg';
   const svgEl = (tag, attrs = {}) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
 
@@ -110,12 +112,59 @@ export function openPlanEditor({ rects, floorKey, floorName, onSaved }) {
       const p = toPlan(ev);
       const dx = p.x - start.x, dy = p.y - start.y;
       if (mode === 'move') { r.x = snap(from.x + dx); r.y = snap(from.y + dy); } else { r.w = Math.max(MIN, snap(from.w + dx)); r.d = Math.max(MIN, snap(from.d + dy)); }
+      magnet(r, mode);
       draw();
     };
-    const up = () => { svg.removeEventListener('pointermove', move); svg.removeEventListener('pointerup', up); svg.removeEventListener('pointercancel', up); draw(); };
+    const up = () => {
+      svg.removeEventListener('pointermove', move); svg.removeEventListener('pointerup', up); svg.removeEventListener('pointercancel', up);
+      settle(r, from, mode);
+      draw();
+    };
     svg.addEventListener('pointermove', move);
     svg.addEventListener('pointerup', up);
     svg.addEventListener('pointercancel', up);
+    draw();
+  }
+
+  // Sticks a room's sides to the walls of the rooms around it (within 40 cm), so walls line up
+  // without measuring.
+  function magnet(r, mode) {
+    const others = rooms.filter((o) => o !== r);
+    const xs = others.flatMap((o) => [o.x, o.x + o.w]), ys = others.flatMap((o) => [o.y, o.y + o.d]);
+    const near = (v, list) => list.reduce((best, t) => (Math.abs(t - v) <= 0.4 && (best === null || Math.abs(t - v) < Math.abs(best - v)) ? t : best), null);
+    if (mode === 'move') {
+      const l = near(r.x, xs), rr = near(r.x + r.w, xs);
+      if (l !== null && (rr === null || Math.abs(l - r.x) <= Math.abs(rr - r.x - r.w))) r.x = l; else if (rr !== null) r.x = rr - r.w;
+      const t = near(r.y, ys), b = near(r.y + r.d, ys);
+      if (t !== null && (b === null || Math.abs(t - r.y) <= Math.abs(b - r.y - r.d))) r.y = t; else if (b !== null) r.y = b - r.d;
+    } else {
+      const rr = near(r.x + r.w, xs), b = near(r.y + r.d, ys);
+      if (rr !== null && rr - r.x >= MIN) r.w = rr - r.x;
+      if (b !== null && b - r.y >= MIN) r.d = b - r.y;
+    }
+  }
+  const clashes = (r) => rooms.some((o) => o !== r && hit(o, r));
+  // Let go on top of another room: moved to the nearest free spot (a resize goes back instead).
+  function settle(r, from, mode) {
+    if (!clashes(r)) return;
+    if (mode !== 'move') { Object.assign(r, { w: from.w, d: from.d }); return; }
+    const ox = r.x, oy = r.y;
+    let best = null;
+    for (let rad = SNAP; rad <= 10 && !best; rad += SNAP) {
+      for (let i = -rad; i <= rad + 1e-9; i += SNAP) {
+        for (const [dx, dy] of [[i, -rad], [i, rad], [-rad, i], [rad, i]]) {
+          r.x = ox + dx; r.y = oy + dy;
+          if (!clashes(r)) { const dist = dx * dx + dy * dy; if (!best || dist < best.dist) best = { x: r.x, y: r.y, dist }; }
+        }
+      }
+    }
+    if (best) { r.x = best.x; r.y = best.y; } else { r.x = from.x; r.y = from.y; }
+  }
+  // A new size from a button: kept clear of the others.
+  function resize(r, w, d) {
+    const from = { x: r.x, y: r.y, w: r.w, d: r.d };
+    r.w = w; r.d = d;
+    settle(r, from, 'move');
     draw();
   }
 
@@ -134,20 +183,34 @@ export function openPlanEditor({ rects, floorKey, floorName, onSaved }) {
     type.addEventListener('change', () => { r.auto = !type.value; r.type = type.value || r.nameType; draw(); });
     const turn = h('button', { class: 'btn small ghost', type: 'button', onclick: () => { [r.w, r.d] = [r.d, r.w]; draw(); } }, icon('refresh', 14), 'Döndür');
     const nudge = (dx, dy, ic, label) => h('button', { class: 'icon-btn', type: 'button', 'aria-label': label, title: label, onclick: () => { r.x = snap(r.x + dx); r.y = snap(r.y + dy); draw(); } }, icon(ic, 16));
+    const SIZES = [['Küçük', 2.5, 2.5], ['Orta', 3.5, 3], ['Büyük', 4.5, 4], ['Çok büyük', 6, 4.5], ['Koridor', 1.5, 5]];
+    const sizes = h('div', { class: 'pe-sizes' }, SIZES.map(([label, w, d]) => h('button', {
+      type: 'button', class: `btn small${r.w === w && r.d === d ? ' primary' : ' ghost'}`, onclick: () => resize(r, w, d),
+    }, label, h('small', null, ` ${String(w).replace('.', ',')}×${String(d).replace('.', ',')}`))));
+    // The furniture: each kind of room has a few arrangements (js/home-model.js furnitureSets).
+    const n = furnitureSets(r.type).length;
+    const cur = Number.isInteger(r.look) ? r.look % n : null;
+    const look = h('button', { class: 'btn small ghost', type: 'button', disabled: n < 2, onclick: () => { r.look = ((cur ?? -1) + 1) % n; draw(); } },
+      icon('sparkle', 14), n < 2 ? 'Tek düzen' : `Eşyaları değiştir${cur != null ? ` (${cur + 1}/${n})` : ''}`);
     inspector.replaceChildren(
       h('h3', null, r.name),
-      h('label', { class: 'field' }, h('span', null, 'Oda türü (eşyaları)'), type),
-      h('div', { class: 'pe-nums' }, num('En', 'w', MIN), num('Boy', 'd', MIN)),
-      h('div', { class: 'pe-nums' }, num('Soldan', 'x'), num('Üstten', 'y')),
-      h('div', { class: 'pe-row' }, turn,
-        h('span', { class: 'pe-nudge' }, nudge(-SNAP, 0, 'left', 'Sola'), nudge(0, -SNAP, 'up', 'Yukarı'), nudge(0, SNAP, 'down', 'Aşağı'), nudge(SNAP, 0, 'right', 'Sağa'))),
-      h('p', { class: 'muted small' }, `Alan: ${(r.w * r.d).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} m²`));
+      h('label', { class: 'field' }, h('span', null, 'Oda türü'), type),
+      h('div', { class: 'pe-row' }, look, turn),
+      h('div', { class: 'field' }, h('span', null, 'Boyut'), sizes),
+      h('p', { class: 'muted small' }, `${m(r.w)} × ${m(r.d)} · ${(r.w * r.d).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} m²`),
+      h('details', { class: 'pe-more' }, h('summary', null, 'Ölçüleri elle gir'),
+        h('div', { class: 'pe-nums' }, num('En', 'w', MIN), num('Boy', 'd', MIN)),
+        h('div', { class: 'pe-nums' }, num('Soldan', 'x'), num('Üstten', 'y')),
+        h('span', { class: 'pe-nudge' }, nudge(-SNAP, 0, 'left', 'Sola'), nudge(0, -SNAP, 'up', 'Yukarı'), nudge(0, SNAP, 'down', 'Aşağı'), nudge(SNAP, 0, 'right', 'Sağa'))));
+    const more = inspector.querySelector('.pe-more');
+    if (moreOpen) more.open = true;
+    more.addEventListener('toggle', () => { moreOpen = more.open; });
   }
 
   function drawPreview() {
     preview.replaceChildren(homeModel({
       rooms: rooms.map((r) => ({ area_id: r.id, name: r.name })), devices: [], selected: 'all', cleanup: [],
-      plan: Object.fromEntries(rooms.map((r) => [r.id, { x: r.x, y: r.y, w: r.w, d: r.d, type: r.type }])),
+      plan: Object.fromEntries(rooms.map((r) => [r.id, { x: r.x, y: r.y, w: r.w, d: r.d, type: r.type, look: r.look }])),
     }));
   }
 
@@ -158,7 +221,7 @@ export function openPlanEditor({ rects, floorKey, floorName, onSaved }) {
     if (overlaps().size) return;
     save.disabled = true;
     try {
-      await savePlan(floorKey, Object.fromEntries(rooms.map((r) => [r.id, { x: r.x, y: r.y, w: r.w, d: r.d, ...(r.auto ? {} : { type: r.type }) }])));
+      await savePlan(floorKey, Object.fromEntries(rooms.map((r) => [r.id, { x: r.x, y: r.y, w: r.w, d: r.d, ...(r.auto ? {} : { type: r.type }), ...(Number.isInteger(r.look) ? { look: r.look } : {}) }])));
       toast('Ev planı kaydedildi');
       close();
       onSaved?.();
@@ -179,7 +242,7 @@ export function openPlanEditor({ rects, floorKey, floorName, onSaved }) {
   const overlay = h('div', { class: 'pe-overlay', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Ev planını düzenle' },
     h('div', { class: 'pe-sheet' },
       h('header', { class: 'pe-head' },
-        h('div', null, h('h2', null, 'Ev planını düzenle'), h('p', { class: 'muted small' }, `${floorName ? `${floorName} · ` : ''}Odayı sürükleyerek taşıyın, sağ alt köşesinden çekerek büyütün. Kareler 1 metre.`)),
+        h('div', null, h('h2', null, 'Ev planını düzenle'), h('p', { class: 'muted small' }, `${floorName ? `${floorName} · ` : ''}Odayı sürükleyin; yanındaki odanın duvarına kendiliğinden yapışır. Boyutu sağdan seçin.`)),
         h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Kapat', onclick: close }, icon('close', 18))),
       h('div', { class: 'pe-body' },
         h('div', { class: 'pe-canvas' }, svg, warn),

@@ -90,7 +90,26 @@ export function presenceCard(cleanup) {
       h('div', { class: 'btn-row' }, btn));
   }
 
+  // Phones: a private (random) Wi-Fi address, a phone maker, or a phone-like name.
+  const PHONE_MAKER = /apple|samsung|xiaomi|huawei|oppo|vivo|oneplus|google|motorola|realme|honor|nothing|tecno|infinix|sony mobile|lg electronics/i;
+  const PHONE_NAME = /iphone|ipad|android|galaxy|pixel|redmi|xiaomi|huawei|oppo|samsung|phone|telefon/i;
+  const phoneLike = (t) => t.private || PHONE_MAKER.test(t.maker) || PHONE_NAME.test(t.name);
+  const labelOf = (t) => t.name || (t.maker ? `${t.maker.replace(/,? (inc|ltd|co|corp|corporation|limited)\.?$/i, '')} cihazı` : t.private ? 'Özel adresli cihaz' : 'Adsız cihaz');
+  // On the Wi-Fi now, from the scanner's own entity (once it's switched on).
+  const liveOf = (t) => {
+    const st = store.get(t.entity_id);
+    return st ? { home: st.state === 'home', ip: st.attributes?.ip || null } : null;
+  };
+  let shownAll = false;
+
   function drawPeople({ trackers, people: persons }) {
+    // Home Assistant adds the scanner's devices switched off; switched on, they say whether
+    // they're on the Wi-Fi right now. Once per visit, phones and unknown devices only.
+    const hidden = trackers.filter((t) => t.disabled && !t.smart).map((t) => t.entity_id);
+    if (hidden.length && !shownAll) {
+      shownAll = true;
+      b().presenceShowAll(hidden).then((n) => { if (n && alive) setTimeout(draw, 20000); }).catch(() => {});
+    }
     const owner = new Map();
     for (const p of persons) for (const t of p.device_trackers || []) owner.set(t, p);
     const live = people();
@@ -99,26 +118,34 @@ export function presenceCard(cleanup) {
     // The people with their phones.
     const rows = persons.filter((p) => (p.device_trackers || []).length).map((p) => {
       const st = stateOf(p.id);
+      const viaWifi = (p.device_trackers || []).some((t) => trackers.some((x) => x.entity_id === t));
       const phones = (p.device_trackers || []).map((t) => {
         const tr = trackers.find((x) => x.entity_id === t);
+        // Not from the Wi-Fi scan: the Home Assistant app on a phone (its location).
+        const label = tr ? labelOf(tr) : `${store.get(t)?.attributes?.friendly_name || t.replace(/^device_tracker\./, '')} (Home Assistant uygulaması)`;
         const remove = h('button', { class: 'icon-btn', type: 'button', title: 'Bu telefonu kaldır', 'aria-label': 'Bu telefonu kaldır' }, icon('close', 14));
         remove.addEventListener('click', async () => {
           if (!confirm('Bu telefon artık bu kişiye ait sayılmasın mı?')) return;
           try { await b().unassignPhone(t); draw(); } catch (e) { toast(`Olmadı: ${e.message}`, 'error'); }
         });
-        return h('span', { class: 'presence-phone' }, icon('smartphone', 13), tr?.name || tr?.mac || t, remove);
+        return h('span', { class: 'presence-phone' }, icon(tr ? 'wifi' : 'smartphone', 13), label, remove);
       });
       return h('div', { class: 'presence-person' },
         h('span', { class: `presence-dot${st?.home ? ' home' : ''}`, 'aria-hidden': 'true' }),
         h('div', { class: 'presence-who' },
           h('strong', null, p.name),
-          h('small', { class: 'muted' }, st ? (st.home ? `evde · ${relTime(st.since)}` : `dışarıda · ${relTime(st.since)}`) : 'bekleniyor…')),
+          h('small', { class: 'muted' }, st ? (st.home ? `evde · ${relTime(st.since)}` : `dışarıda · ${relTime(st.since)}`) : 'bekleniyor…'),
+          viaWifi ? null : h('small', { class: 'presence-hint' }, 'Wi-Fi’dan görülmüyor: aşağıdan telefonunu bu kişiye ver.')),
         h('div', { class: 'presence-phones' }, phones));
     });
 
-    // The phones on the network nobody has claimed yet.
+    // The devices nobody has claimed yet: phones first, those on the Wi-Fi now at the top.
     const free = trackers.filter((t) => !owner.has(t.entity_id));
-    const list = h('div', { class: 'presence-free' }, free.length ? free.slice(0, 40).map((t) => freeRow(t, persons)) : h('p', { class: 'muted small' }, 'Henüz cihaz görünmedi. Telefonunuzun Wi-Fi’ı açık olsun; tarama birkaç dakika sürer.'));
+    const rank = (t) => (phoneLike(t) ? 0 : 2) + (liveOf(t)?.home ? 0 : 1);
+    const sorted = [...free].sort((a, c) => rank(a) - rank(c) || (c.created || 0) - (a.created || 0));
+    const phones = sorted.filter((t) => phoneLike(t) && !t.smart);
+    const others = sorted.filter((t) => !phoneLike(t) && !t.smart);
+    const smart = sorted.filter((t) => t.smart);
     const rescan = h('button', { class: 'btn small ghost', type: 'button' }, icon('refresh', 14), 'Yeniden tara');
     rescan.addEventListener('click', async () => {
       rescan.disabled = true;
@@ -126,18 +153,22 @@ export function presenceCard(cleanup) {
       setTimeout(() => { rescan.disabled = false; }, 5000);
     });
 
-    body.replaceChildren(
+    body.replaceChildren(...[
       rows.length ? h('div', { class: 'presence-people' }, rows) : h('p', { class: 'muted small' }, 'Henüz kimsenin telefonu eklenmedi. Aşağıdan telefonunuzu bulup adınızı verin.'),
-      h('h3', { class: 'presence-sub' }, 'Ağda görülen cihazlar'),
-      h('p', { class: 'muted small' }, 'Telefonunuzu bulmak için: telefonun Wi-Fi’ını kapatıp açın, sonra “Yeniden tara”ya basın; listenin en üstünde “yeni” olarak görünür. Adında çoğu zaman “iPhone” ya da telefonun modeli yazar.'),
-      list,
+      h('h3', { class: 'presence-sub' }, 'Telefon olabilecek cihazlar'),
+      h('p', { class: 'muted small' }, 'Telefonunuz evin Wi-Fi’ına bağlıyken listede “şu an Wi-Fi’da” yazar. iPhone’lar çoğu zaman “Apple cihazı” ya da “Özel adresli cihaz” olarak görünür. Emin değilseniz telefonun Wi-Fi’ını kapatıp “Yeniden tara”ya basın: kaybolan sizinkidir.'),
+      h('div', { class: 'presence-free' }, phones.length ? phones.slice(0, 30).map((t) => freeRow(t, persons)) : h('p', { class: 'muted small' }, 'Henüz telefon görünmedi. Telefonunuzun Wi-Fi’ı açık olsun; tarama birkaç dakika sürer.')),
+      others.length ? h('details', { class: 'presence-more' }, h('summary', null, `Diğer cihazlar (${others.length})`), h('div', { class: 'presence-free' }, others.slice(0, 40).map((t) => freeRow(t, persons)))) : null,
+      smart.length ? h('p', { class: 'muted small' }, `${smart.length} akıllı ev cihazı (ampul, priz, kamera…) listede gösterilmiyor.`) : null,
       h('div', { class: 'btn-row' }, rescan),
-      h('p', { class: 'muted small' }, 'iPhone’da Ayarlar → Wi-Fi → ev ağınız (i) → “Özel Wi-Fi Adresi” “Sabit” olmalı; “Dönüşümlü” seçiliyse telefon her gün başka bir cihaz gibi görünür. Android’de ev ağının ayarında “Cihaz MAC’i” ya da “Rastgele MAC” yerine sabit adres seçin.'));
+      h('p', { class: 'muted small' }, 'iPhone’da Ayarlar → Wi-Fi → ev ağınız (i) → “Özel Wi-Fi Adresi” “Sabit” olmalı; “Dönüşümlü” seçiliyse telefon her gün başka bir cihaz gibi görünür. Android’de ev ağının ayarında “Cihaz MAC’i” ya da “Rastgele MAC” yerine sabit adres seçin.'),
+    ].filter(Boolean));
   }
 
   function freeRow(t, persons) {
     const isNew = t.created && Date.now() - t.created < NEW;
-    const sel = h('select', { class: 'select', 'aria-label': `${t.name || t.mac}: kimin?` },
+    const now = liveOf(t);
+    const sel = h('select', { class: 'select', 'aria-label': `${labelOf(t)}: kimin?` },
       h('option', { value: '' }, 'Kimin telefonu?'),
       persons.map((p) => h('option', { value: p.id }, p.name)),
       h('option', { value: '__new' }, 'Yeni kişi…'));
@@ -156,9 +187,14 @@ export function presenceCard(cleanup) {
         draw();
       } catch (e) { toast(`Olmadı: ${e.message}`, 'error'); sel.disabled = false; sel.value = ''; }
     });
+    const details = [t.private ? 'özel adres (çoğu zaman telefon)' : null, now?.ip, t.mac].filter(Boolean).join(' · ');
     return h('div', { class: 'presence-free-row' },
-      icon(/iphone|android|galaxy|pixel|redmi|xiaomi|huawei|oppo|samsung|phone/i.test(t.name) ? 'smartphone' : 'devices', 16),
-      h('div', { class: 'presence-who' }, h('strong', null, t.name || 'Adsız cihaz', isNew ? h('span', { class: 'presence-new' }, 'yeni') : null), h('small', { class: 'muted' }, t.mac)),
+      icon(phoneLike(t) ? 'smartphone' : 'devices', 16),
+      h('div', { class: 'presence-who' },
+        h('strong', null, labelOf(t),
+          now?.home ? h('span', { class: 'presence-new' }, 'şu an Wi-Fi’da') : null,
+          isNew ? h('span', { class: 'presence-new' }, 'yeni') : null),
+        h('small', { class: 'muted' }, details)),
       sel);
   }
 

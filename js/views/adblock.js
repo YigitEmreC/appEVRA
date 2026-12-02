@@ -7,6 +7,27 @@ import { store } from '../store.js';
 import { h, toast } from '../util.js';
 import { icon } from '../icons.js';
 import { card, toggle } from '../components.js';
+import { loadData, saveData, cachedData } from '../appdata.js';
+import { websiteOrigin } from '../account.js';
+
+// Sites the ad blocker leaves alone. AdGuard Home can only subscribe to lists by address, so the
+// list is an address on the Evra website with the sites in it (webEVRA lib/adblock-allow.js),
+// added and removed with Home Assistant's AdGuard actions. Kept with the home (js/appdata.js).
+const ALLOW_KEY = 'adblockAllow';
+const cleanSite = (v) => String(v || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/^www\./, '');
+const isSite = (v) => /^(?!-)[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63})+$/.test(v);
+async function applyAllow(sites) {
+  const cur = cachedData(ALLOW_KEY) || (await loadData(ALLOW_KEY)) || {};
+  const call = (svc, data) => store.backend.callService('adguard', svc, data);
+  if (cur.url) { try { await call('remove_url', { url: cur.url }); } catch { /* already gone */ } }
+  let url = null;
+  if (sites.length) {
+    url = `${websiteOrigin() || 'https://evrasmarthome.com'}/api/adblock-allow?s=${encodeURIComponent(sites.join(','))}`;
+    await call('add_url', { name: 'Evra izin verilen siteler', url });
+    try { await call('refresh', { force: true }); } catch { /* AdGuard refreshes it by itself */ }
+  }
+  await saveData(ALLOW_KEY, { sites, url });
+}
 
 export function adblockCard(cleanup) {
   const body = h('div', { class: 'adblock-body' }, h('p', { class: 'muted small' }, 'Yükleniyor…'));
@@ -47,6 +68,33 @@ export function adblockCard(cleanup) {
       try { await store.call('switch', on ? 'turn_on' : 'turn_off', st.protection); toast(on ? 'Reklamlar engelleniyor' : 'Reklam engelleyici kapalı'); } catch (e) { toast(`Olmadı: ${e.message}`, 'error'); }
     });
     const stats = h('p', { class: 'muted small adblock-stats' });
+    const noQueries = h('p', { class: 'hint warn adblock-hint', hidden: true }, icon('alert', 14),
+      'Henüz hiçbir cihaz Ana Sisteme sormuyor: reklamlar engellenmiyor. Aşağıdaki "Evdeki cihazlarda çalışması için" adımlarını yapın.');
+
+    // ---- allowed sites ----
+    const allowList = h('div', { class: 'adblock-allow-list' });
+    const allowInput = h('input', { class: 'input', type: 'text', inputmode: 'url', placeholder: 'ornek.com', 'aria-label': 'İzin verilecek site', autocomplete: 'off', spellcheck: 'false' });
+    const allowAdd = h('button', { class: 'btn small', type: 'submit' }, icon('plus', 14), 'Ekle');
+    let sites = [...(cachedData(ALLOW_KEY)?.sites || [])];
+    const paintAllow = () => allowList.replaceChildren(...(sites.length ? sites.map((site) => h('span', { class: 'presence-phone' }, site,
+      h('button', { class: 'icon-btn', type: 'button', title: 'Kaldır', 'aria-label': `${site}: kaldır`, onclick: () => saveSites(sites.filter((x) => x !== site)) }, icon('close', 14))))
+      : [h('span', { class: 'muted small' }, 'Henüz yok.')]));
+    async function saveSites(next) {
+      allowAdd.disabled = true;
+      try { await applyAllow(next); sites = next; paintAllow(); toast(next.length ? 'İzin verilen siteler güncellendi (1–2 dakika içinde geçerli)' : 'Bütün sitelerde yine engelleniyor'); } catch (e) { toast(`Olmadı: ${e.message}`, 'error'); }
+      allowAdd.disabled = false;
+    }
+    const allowForm = h('form', { class: 'adblock-allow-form' }, allowInput, allowAdd);
+    allowForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const site = cleanSite(allowInput.value);
+      if (!isSite(site)) { toast('ornek.com gibi bir site adı yazın', 'error'); return; }
+      if (sites.includes(site)) { allowInput.value = ''; return; }
+      allowInput.value = '';
+      saveSites([...sites, site]);
+    });
+    loadData(ALLOW_KEY).then((v) => { if (v?.sites) { sites = [...v.sites]; paintAllow(); } }).catch(() => {});
+    paintAllow();
     stopWatch();
     stopWatch = store.watch([st.protection, st.blocked, st.ratio, st.queries].filter(Boolean), () => {
       const on = store.get(st.protection)?.state === 'on';
@@ -58,11 +106,18 @@ export function adblockCard(cleanup) {
         ratio != null ? `(%${ratio.toLocaleString('tr-TR', { maximumFractionDigits: 1 })})` : null,
         queries != null ? `· toplam ${Math.round(queries).toLocaleString('tr-TR')} istek` : null,
       ].filter(Boolean).join(' ');
+      // No questions at all yet: the home's devices don't ask the Pi, the modem still needs the DNS setting.
+      noQueries.hidden = !(queries === 0 && on);
     });
     body.replaceChildren(
       h('div', { class: 'setting-row' }, h('div', { class: 'setting-text' }, h('strong', null, 'Reklamları ve takipçileri engelle'),
         h('small', null, 'Bir site düzgün açılmazsa kısa süre kapatıp deneyin.')), sw),
       stats,
+      noQueries,
+      h('div', { class: 'adblock-allow' },
+        h('strong', null, 'İzin verilen siteler'),
+        h('small', { class: 'muted' }, 'Bu sitelerde reklam engelleyici çalışmaz (örneğin reklamsız açılmayan bir haber sitesi ya da bir banka). Alt adresler de dahildir.'),
+        allowList, allowForm),
       h('details', { class: 'adblock-help' },
         h('summary', null, 'Evdeki cihazlarda çalışması için (bir kez)'),
         h('ol', null,

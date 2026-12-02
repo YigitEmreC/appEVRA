@@ -695,12 +695,51 @@ export function createLiveBackend(hassUrl) {
       return entry;
     },
     // The devices the scanner has seen, newest first, and the people.
+    // The devices the scanner has seen, with what we know of them: the maker of the network card
+    // (Apple, Samsung…), whether the address is a phone's private one, and whether another integration
+    // already knows it (a smart-home device). Whether it's on the Wi-Fi now comes from its state (js/presence.js).
     async presenceCandidates() {
-      const [reg, people] = await Promise.all([send({ type: 'config/entity_registry/list' }), send({ type: 'person/list' })]);
+      const [reg, devs, people] = await Promise.all([
+        send({ type: 'config/entity_registry/list' }), send({ type: 'config/device_registry/list' }), send({ type: 'person/list' })]);
+      const devById = new Map((devs || []).map((d) => [d.id, d]));
+      // MAC addresses of devices other integrations already know (a Tapo bulb, a camera…).
+      const known = new Set();
+      for (const d of devs || []) {
+        const fromScanner = (reg || []).some((e) => e.device_id === d.id && e.platform === 'nmap_tracker');
+        if (fromScanner) continue;
+        for (const [kind, value] of d.connections || []) if (kind === 'mac') known.add(String(value).toLowerCase());
+      }
       const trackers = (reg || []).filter((e) => e.platform === 'nmap_tracker' && e.entity_id.startsWith('device_tracker.'))
-        .map((e) => ({ entity_id: e.entity_id, name: e.name || e.original_name || '', mac: e.unique_id || '', disabled: Boolean(e.disabled_by), created: e.created_at ? e.created_at * 1000 : null }))
-        .sort((a, b) => (b.created || 0) - (a.created || 0));
+        .map((e) => {
+          const d = devById.get(e.device_id) || {};
+          const mac = String(e.unique_id || (d.connections || []).find(([k]) => k === 'mac')?.[1] || '').toLowerCase();
+          const host = e.original_name && e.original_name.toLowerCase() !== mac ? e.original_name : '';
+          return {
+            entity_id: e.entity_id, mac, disabled: Boolean(e.disabled_by),
+            name: e.name || d.name_by_user || host || '',
+            maker: d.manufacturer && !/unknown/i.test(d.manufacturer) ? d.manufacturer : '',
+            // A locally administered address (2nd hex digit 2, 6, A or E): a phone's private Wi-Fi address.
+            private: /^[0-9a-f][26ae]:/.test(mac),
+            created: e.created_at ? e.created_at * 1000 : null,
+            smart: known.has(mac),
+          };
+        });
       return { trackers, people: people?.storage || [] };
+    },
+    // Switches the scanner's devices on (Home Assistant adds them switched off), so the list can
+    // show which ones are on the Wi-Fi right now. Phones and unknown devices only.
+    async presenceShowAll(ids) {
+      const reg = await send({ type: 'config/entity_registry/list' });
+      let changed = 0;
+      for (const id of ids.slice(0, 60)) {
+        const e = reg.find((x) => x.entity_id === id);
+        if (e?.disabled_by === 'integration') { await send({ type: 'config/entity_registry/update', entity_id: id, disabled_by: null }); changed++; }
+      }
+      if (changed) {
+        const entry = await this.presenceEntry();
+        if (entry) { try { await rest('POST', `config/config_entries/entry/${entry.entry_id}/reload`); } catch { /* reloads by itself */ } }
+      }
+      return changed;
     },
     // Gives a phone to a person ({ id } of an existing one, or { name } for a new one).
     async assignPhone(trackerId, person) {

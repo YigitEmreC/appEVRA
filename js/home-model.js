@@ -302,6 +302,206 @@ const FURNISH = {
     ];
   },
 };
+// ---- more pieces for the other furniture sets ----
+
+// A sofa against the back wall (y), facing the viewer; long: an L with a chaise on the right.
+function sofaBack(x, y, len, colour = 'sofa', chaise = false) {
+  const g = s('g', null,
+    box(x, y, len, 0.86, 0.34, colour), box(x, y, len, 0.24, 0.76, colour),
+    box(x, y, 0.2, 0.86, 0.5, colour), box(x + len - 0.2, y, 0.2, 0.86, 0.5, colour));
+  if (chaise) g.append(box(x + len - 0.86, y + 0.86, 0.86, 0.8, 0.34, colour));
+  const n = Math.max(2, Math.round(len / 0.8));
+  for (let i = 0; i < n; i++) g.append(lift(box(x + 0.24 + ((len - 0.48) / n) * i + 0.03, y + 0.26, (len - 0.48) / n - 0.06, 0.54, 0.1, 'cushion'), 0.34));
+  g.append(lift(box(x + 0.32, y + 0.26, 0.38, 0.14, 0.3, 'toy'), 0.44), lift(box(x + len - 0.72, y + 0.26, 0.38, 0.14, 0.3, 'sofa-2'), 0.44));
+  return g;
+}
+// A round-ish coffee table (an octagon top on a short base).
+function coffeeTable(cx, cy, r = 0.42) {
+  const top = [];
+  for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2 + Math.PI / 8; top.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r, 0.36]); }
+  return s('g', null, box(cx - 0.12, cy - 0.12, 0.24, 0.24, 0.34, 'wood-dark'),
+    s('polygon', { class: 'hm-flat', style: '--c: var(--hm-table)', points: pts(top) }),
+    lift(box(cx - 0.1, cy - 0.06, 0.2, 0.14, 0.05, 'blanket'), 0.37), lift(box(cx + 0.12, cy + 0.08, 0.1, 0.1, 0.14, 'pot'), 0.37));
+}
+// A dining table with chairs on its two long sides (n per side).
+function diningSet(x, y, w, d, n = 2) {
+  const g = s('g', null);
+  const chair = (cx, cy, back) => s('g', null, box(cx, cy, 0.38, 0.38, 0.42, 'wood'),
+    back === 'n' ? box(cx, cy, 0.38, 0.06, 0.82, 'wood') : null);
+  for (let i = 0; i < n; i++) g.append(chair(x + 0.12 + ((w - 0.24) / n) * i + ((w - 0.24) / n - 0.38) / 2, y - 0.42, 'n'));
+  g.append(box(x + 0.06, y + 0.06, 0.06, 0.06, 0.66, 'wood-dark'), box(x + w - 0.12, y + 0.06, 0.06, 0.06, 0.66, 'wood-dark'),
+    box(x + 0.06, y + d - 0.12, 0.06, 0.06, 0.66, 'wood-dark'), box(x + w - 0.12, y + d - 0.12, 0.06, 0.06, 0.66, 'wood-dark'),
+    lift(box(x, y, w, d, 0.05, 'table'), 0.66), lift(box(x + w / 2 - 0.12, y + d / 2 - 0.12, 0.24, 0.24, 0.2, 'pot'), 0.71));
+  for (let i = 0; i < n; i++) g.append(chair(x + 0.12 + ((w - 0.24) / n) * i + ((w - 0.24) / n - 0.38) / 2, y + d + 0.04, 's'));
+  return g;
+}
+// A bookcase against the left wall (x) with rows of coloured books.
+function bookcase(x, y, len, hgt = 1.4) {
+  const g = s('g', null, box(x, y, 0.36, len, hgt, 'wood-light'));
+  const colours = ['book-1', 'book-2', 'book-3', 'toy', 'blanket'];
+  for (const [i, z] of [0.12, 0.5, 0.88].entries()) {
+    let at = y + 0.06, k = i;
+    while (at < y + len - 0.2) {
+      const bw = 0.08 + ((k * 7) % 5) * 0.02;
+      g.append(lift(box(x + 0.34, at, 0.03, bw, 0.28 - (k % 3) * 0.04, colours[k % colours.length]), z));
+      at += bw + 0.02; k++;
+    }
+  }
+  return g;
+}
+// A framed picture on the back wall (y), at x, w wide.
+const wallArt = (x, y, w, colour = 'art') => s('g', null,
+  lift(box(x, y - 0.03, w, 0.03, 0.42, 'wood-dark'), 0.5), lift(box(x + 0.04, y - 0.01, w - 0.08, 0.02, 0.34, colour), 0.54));
+// A bed against the left wall (x): headboard at x, length along x, width along y.
+function bedSide(x, y, bl, bw, blanket = 'blanket') {
+  return [
+    box(x, y - 0.05, 0.12, bw + 0.1, 0.78, 'bedframe'),
+    box(x + 0.1, y, bl, bw, 0.26, 'bedframe'),
+    lift(box(x + 0.12, y + 0.05, bl - 0.06, bw - 0.1, 0.14, 'linen'), 0.26),
+    lift(box(x + 0.12 + bl * 0.4, y + 0.03, bl * 0.58, bw - 0.06, 0.16, blanket), 0.28),
+    lift(box(x + 0.2, y + 0.1, 0.34, bw / 2 - 0.16, 0.12, 'linen-2'), 0.4),
+    lift(box(x + 0.2, y + bw / 2 + 0.06, 0.34, bw / 2 - 0.16, 0.12, 'linen-2'), 0.4),
+  ];
+}
+// A chest of drawers against the back wall with a mirror and a lamp on it.
+function dresser(x, y, w) {
+  return s('g', null, sideboard(x, y, w, 0.78, 'wood'), lift(box(x + w * 0.2, y - 0.02, w * 0.5, 0.04, 0.5, 'mirror'), 0.95), tableLamp(x + w - 0.3, y + 0.1, 0.78));
+}
+
+// The other furniture sets per kind of room. A room gets set (look % sets): set 0 is FURNISH,
+// these follow. Pieces with rug: true lie on the floor (drawn with it, under everything).
+const rug = (el) => ({ el, k: -1, rug: true });
+const FURNISH_MORE = {
+  living: [
+    ({ x, y, w, d }) => {
+      const sl = Math.min(3.2, w * 0.62), sx = x + (w - sl) / 2;
+      const big = w * d >= 20;
+      return [
+        rug(flat(sx - 0.1, y + M + 1, sl + 0.2, Math.min(1.9, d * 0.38), 'rug')),
+        piece(wallArt(sx + sl * 0.3, y, sl * 0.4), sx, y - 0.1),
+        piece(sofaBack(sx, y + M, sl, 'sofa', w >= 4), sx, y + M),
+        piece(coffeeTable(sx + sl * 0.42, y + M + 1.55), sx + sl * 0.3, y + M + 1.3),
+        piece(bookcase(x + M, y + d * 0.42, Math.min(1.6, d * 0.34)), x + M, y + d * 0.42),
+        piece(floorLamp(x + M + 0.35, y + M + 0.35), x + M, y + M),
+        big ? piece(diningSet(x + w * 0.5, y + d - 1.5, 1.4, 0.8, 2), x + w * 0.5, y + d - 1.9) : piece(armchair(x + w * 0.66, y + d * 0.68, 'sofa-2'), x + w * 0.66, y + d * 0.68),
+        piece(plant(x + w - 0.4, y + d - 0.45, 1.1), x + w - 0.6, y + d - 0.65),
+      ];
+    },
+  ],
+  bedroom: [
+    ({ x, y, w, d }) => {
+      const bw = Math.min(1.6, d * 0.42), bl = Math.min(2.05, w * 0.5);
+      const by = y + d * 0.5 - bw / 2;
+      return [
+        rug(flat(x + M + bl * 0.55, by - 0.35, 1.1, bw + 0.7, 'rug-2')),
+        piece(s('g', null, ...bedSide(x + M, by, bl, bw, 'blanket')), x + M, by),
+        piece(s('g', null, box(x + M, by - 0.55, 0.42, 0.42, 0.44, 'wood'), tableLamp(x + M + 0.1, by - 0.44, 0.44)), x + M, by - 0.55),
+        piece(s('g', null, box(x + M, by + bw + 0.13, 0.42, 0.42, 0.44, 'wood'), tableLamp(x + M + 0.1, by + bw + 0.24, 0.44)), x + M, by + bw + 0.13),
+        piece(dresser(x + w * 0.55, y + M, Math.min(1.3, w * 0.3)), x + w * 0.55, y + M),
+        piece(wallArt(x + M + 0.3, y, 0.8, 'art-2'), x + M, y - 0.1),
+        piece(armchair(x + w - 0.9, y + d - 1, 'sofa-2'), x + w - 0.9, y + d - 1),
+      ];
+    },
+    ({ x, y, w, d }) => {
+      const bw = Math.min(1, w * 0.3), bl = Math.min(2, d * 0.5);
+      const dw = Math.min(1.3, w * 0.35);
+      return [
+        rug(roundRug(x + w * 0.55, y + d * 0.6, Math.min(w, d) * 0.2, 'rug')),
+        piece(s('g', null, ...bed(x + M + 0.05, y + M, bw, bl, 'toy-2')), x + M, y + M),
+        piece(s('g', null, box(x + w - M - dw, y + M, dw, 0.6, 0.05, 'wood'), box(x + w - M - dw, y + M, 0.05, 0.6, 0.72, 'wood'), box(x + w - M - 0.05, y + M, 0.05, 0.6, 0.72, 'wood'),
+          lift(box(x + w - M - dw, y + M, dw, 0.6, 0.05, 'wood'), 0.72), tableLamp(x + w - M - 0.35, y + M + 0.12, 0.77),
+          lift(box(x + w - M - dw + 0.2, y + M + 0.1, 0.36, 0.05, 0.24, 'screen', 'hm-tv'), 0.77)), x + w - M - dw, y + M),
+        piece(box(x + w - M - dw * 0.6, y + M + 0.8, 0.4, 0.4, 0.42, 'sofa'), x + w - M - dw * 0.6, y + M + 0.8),
+        piece(wardrobe(x + M, y + d * 0.62, Math.min(1.3, d * 0.3)), x + M, y + d * 0.62),
+        piece(wallArt(x + M + bw + 0.4, y, 0.6), x + M + bw, y - 0.1),
+      ];
+    },
+  ],
+  kitchen: [
+    ({ x, y, w, d }) => {
+      const cl = Math.max(1.2, Math.min(w - 0.9, 3.4));
+      const tw = Math.min(1.4, w * 0.4);
+      return [
+        piece(s('g', null, box(x + M, y + M, cl, 0.62, 0.52, 'cabinet'),
+          ...Array.from({ length: Math.max(1, Math.floor(cl / 0.6)) }, (_, i) => seam([x + M + 0.6 * (i + 1), y + M + 0.62, 0.04], [x + M + 0.6 * (i + 1), y + M + 0.62, 0.48])),
+          lift(box(x + M, y + M, cl, 0.62, 0.05, 'counter'), 0.52),
+          lift(box(x + M + cl * 0.2, y + M + 0.14, 0.44, 0.34, 0.01, 'water'), 0.575),
+          lift(box(x + M + cl * 0.6, y + M + 0.12, 0.5, 0.38, 0.01, 'screen'), 0.575),
+          lift(box(x + M, y + M, cl, 0.34, 0.4, 'cabinet'), 0.98)), x + M, y + M),
+        piece(s('g', null, box(x + M + cl + 0.06, y + M, 0.7, 0.66, 1.32, 'steel'), seam([x + M + cl + 0.06, y + M + 0.66, 0.85], [x + M + cl + 0.76, y + M + 0.66, 0.85])), x + M + cl + 0.06, y + M),
+        rug(flat(x + w * 0.5 - tw / 2 - 0.4, y + d * 0.55 - 0.55, tw + 0.8, 1.9, 'rug-2')),
+        piece(diningSet(x + w * 0.5 - tw / 2, y + d * 0.55, tw, 0.8, tw >= 1.2 ? 2 : 1), x + w * 0.5 - tw / 2, y + d * 0.55 - 0.45),
+        piece(plant(x + w - 0.4, y + d - 0.5, 0.8), x + w - 0.55, y + d - 0.65),
+      ];
+    },
+  ],
+  office: [
+    ({ x, y, w, d }) => [
+      rug(flat(x + w * 0.3, y + M + 0.6, Math.min(1.8, w * 0.5), 1.4, 'rug-2')),
+      piece(bookcase(x + M, y + M + 0.2, Math.min(2.2, d * 0.6), 1.5), x + M, y + M + 0.2),
+      piece(s('g', null, box(x + w * 0.35, y + M, 1.5, 0.7, 0.05, 'wood-dark'), box(x + w * 0.35, y + M, 0.05, 0.7, 0.72, 'wood-dark'), box(x + w * 0.35 + 1.45, y + M, 0.05, 0.7, 0.72, 'wood-dark'),
+        lift(box(x + w * 0.35, y + M, 1.5, 0.7, 0.05, 'wood'), 0.72),
+        lift(box(x + w * 0.35 + 0.25, y + M + 0.1, 0.5, 0.05, 0.34, 'screen', 'hm-tv'), 0.77), lift(box(x + w * 0.35 + 0.82, y + M + 0.1, 0.44, 0.05, 0.3, 'screen', 'hm-tv'), 0.77)), x + w * 0.35, y + M),
+      piece(s('g', null, box(x + w * 0.35 + 0.5, y + M + 0.85, 0.5, 0.5, 0.42, 'sofa'), box(x + w * 0.35 + 0.5, y + M + 1.23, 0.5, 0.12, 0.85, 'sofa')), x + w * 0.35 + 0.5, y + M + 0.85),
+      piece(armchair(x + w - 0.9, y + d - 1, 'sofa-2'), x + w - 0.9, y + d - 1),
+      piece(plant(x + w - 0.4, y + 0.45, 1), x + w - 0.6, y + 0.3),
+    ],
+  ],
+  kids: [
+    ({ x, y, w, d }) => [
+      rug(roundRug(x + w * 0.5, y + d * 0.55, Math.min(w, d) * 0.28, 'rug-kids')),
+      piece(s('g', null, ...bedSide(x + M, y + d - 1.2, Math.min(1.7, w * 0.45), 0.95, 'toy')), x + M, y + d - 1.2),
+      piece(bookcase(x + M, y + M + 0.2, Math.min(1.2, d * 0.3), 1), x + M, y + M + 0.2),
+      piece(s('g', null, box(x + w * 0.45, y + d * 0.45, 0.6, 0.6, 0.3, 'toy-2'), lift(box(x + w * 0.45 + 0.1, y + d * 0.45 + 0.1, 0.3, 0.3, 0.25, 'toy'), 0.3)), x + w * 0.45, y + d * 0.45),
+      piece(box(x + w * 0.65, y + d * 0.3, 0.4, 0.4, 0.4, 'blanket'), x + w * 0.65, y + d * 0.3),
+      piece(wallArt(x + w * 0.4, y, 0.6, 'art-2'), x + w * 0.4, y - 0.1),
+      piece(plant(x + w - 0.4, y + 0.45, 0.85), x + w - 0.6, y + 0.3),
+    ],
+  ],
+  bath: [
+    ({ x, y, w, d }) => {
+      const tl = Math.min(1.7, d * 0.55);
+      return [
+        piece(s('g', null, box(x + M, y + M, 0.8, tl, 0.48, 'porcelain'), lift(box(x + M + 0.1, y + M + 0.1, 0.6, tl - 0.2, 0.02, 'water'), 0.46)), x + M, y + M),
+        piece(s('g', null, box(x + w * 0.45, y + M, Math.min(1.3, w * 0.4), 0.5, 0.78, 'wood'),
+          lift(box(x + w * 0.45, y + M, Math.min(1.3, w * 0.4), 0.5, 0.06, 'porcelain'), 0.78),
+          lift(box(x + w * 0.45 + 0.12, y + M + 0.1, 0.32, 0.28, 0.01, 'water'), 0.85),
+          lift(box(x + w * 0.45 + 0.08, y + M - 0.02, Math.min(1.3, w * 0.4) - 0.16, 0.04, 0.5, 'mirror'), 1)), x + w * 0.45, y + M),
+        piece(toilet(x + M, y + d - 0.75), x + M, y + d - 0.75),
+        rug(flat(x + w * 0.45, y + M + 0.7, 0.8, 0.5, 'rug-2')),
+        piece(plant(x + w - 0.35, y + d - 0.45, 0.7), x + w - 0.5, y + d - 0.6),
+      ];
+    },
+  ],
+  hall: [
+    ({ x, y, w, d }) => [
+      rug(flat(x + w * 0.25, y + d * 0.15, w * 0.5, d * 0.7, 'rug')),
+      piece(s('g', null, box(x + M, y + M + 0.2, 0.36, Math.min(1.2, d * 0.3), 0.9, 'wood'), tableLamp(x + M + 0.08, y + M + 0.3, 0.9)), x + M, y + M + 0.2),
+      piece(lift(box(x + M - 0.02, y + d * 0.55, 0.04, Math.min(0.8, d * 0.2), 0.9, 'mirror'), 0.35), x + M, y + d * 0.55),
+      piece(wallArt(x + w * 0.3, y, Math.min(0.8, w * 0.4)), x + w * 0.3, y - 0.1),
+      piece(plant(x + w - 0.35, y + d - 0.45, 0.9), x + w - 0.5, y + d - 0.6),
+    ],
+  ],
+  room: [
+    ({ x, y, w, d }) => [
+      rug(flat(x + w * 0.5 - 1, y + d * 0.5 - 0.9, 2, 1.8, 'rug')),
+      piece(diningSet(x + w * 0.5 - 0.7, y + d * 0.5 - 0.4, 1.4, 0.8, 2), x + w * 0.5 - 0.7, y + d * 0.5 - 0.85),
+      piece(bookcase(x + M, y + M + 0.2, Math.min(1.4, d * 0.35)), x + M, y + M + 0.2),
+      piece(wallArt(x + w * 0.4, y, 0.8), x + w * 0.4, y - 0.1),
+      piece(plant(x + w - 0.4, y + d - 0.45, 1), x + w - 0.6, y + d - 0.65),
+    ],
+  ],
+};
+// The sets a kind of room has, and which one a room uses: the person's choice (look), or one
+// picked from the room's id, so two bedrooms in the same home don't look alike.
+export function furnitureSets(type) { return [FURNISH[type] || FURNISH.room, ...(FURNISH_MORE[type] || [])]; }
+const hashOf = (id) => [...String(id)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+function furnitureFor(r) {
+  const sets = furnitureSets(FURNISH[r.type] ? r.type : 'room');
+  const i = (Number.isInteger(r.look) ? r.look : hashOf(r.id)) % sets.length;
+  return { items: sets[i](r), first: i === 0 };
+}
+
 const RUGS = {
   living: ({ x, y, w, d }) => flat(x + w * 0.3, y + d * 0.28, w * 0.44, d * 0.44, 'rug'),
   bedroom: ({ x, y, w, d }) => flat(x + w * 0.52 - Math.min(1.6, w * 0.4) / 2 - 0.3, y + M + Math.min(2.1, d * 0.52) * 0.62, Math.min(1.6, w * 0.4) + 0.6, 1.05, 'rug-2'),
@@ -360,7 +560,7 @@ export function planOf(list, saved = {}) {
   const placed = [], rest = [];
   for (const r of list) {
     const p = saved?.[r.id];
-    if (p && p.w > 0 && p.d > 0 && Number.isFinite(+p.x) && Number.isFinite(+p.y)) placed.push({ ...r, x: +p.x, y: +p.y, w: +p.w, d: +p.d });
+    if (p && p.w > 0 && p.d > 0 && Number.isFinite(+p.x) && Number.isFinite(+p.y)) placed.push({ ...r, x: +p.x, y: +p.y, w: +p.w, d: +p.d, look: p.look });
     else rest.push(r);
   }
   let rects = placed;
@@ -526,7 +726,7 @@ function floorNav(floors, current, onFloor) {
 let modelCount = 0;
 export function homeModel({ rooms, devices, loose = [], selected = 'all', onPick, onDevice, floors = [], floor = null, onFloor, enter = null, plan: saved = {}, onEditPlan = null, cleanup }) {
   const uid = `hm${++modelCount}`;
-  const list = rooms.map((a) => ({ id: a.area_id, name: a.name, type: saved?.[a.area_id]?.type || roomType(a.name) }));
+  const list = rooms.map((a) => ({ id: a.area_id, name: a.name, type: saved?.[a.area_id]?.type || roomType(a.name), look: saved?.[a.area_id]?.look }));
   const wrap = h('div', { class: 'hm' });
   if (floors.length > 1) {
     wrap.classList.add('has-floors');
@@ -557,6 +757,7 @@ export function homeModel({ rooms, devices, loose = [], selected = 'all', onPick
   // Floors (with their rugs and light glow), one group per room so a picked room stands out.
   const roomGroups = new Map();
   const floorLayer = s('g', { class: 'hm-floors' });
+  for (const r of plan.rects) r.set = furnitureFor(r);
   for (const r of plan.rects) {
     const kind = FLOOR[r.type] || 'wood';
     const floor = s('polygon', { class: 'hm-floor', style: `--c: var(--hm-floor-${kind})`, points: pts([[r.x, r.y, 0], [r.x + r.w, r.y, 0], [r.x + r.w, r.y + r.d, 0], [r.x, r.y + r.d, 0]]) });
@@ -566,7 +767,8 @@ export function homeModel({ rooms, devices, loose = [], selected = 'all', onPick
     const rx = ((r.w + r.d) / 2) * CX * U * 0.75;
     const glow = s('ellipse', { class: 'hm-room-glow', cx: cx.toFixed(1), cy: cy.toFixed(1), rx: rx.toFixed(1), ry: (rx * 0.58).toFixed(1), fill: `url(#${uid}-glow)`, 'clip-path': `url(#${uid}-clip-${r.idx})` });
     const alarm = s('polygon', { class: 'hm-room-alarm', points: floor.getAttribute('points') });
-    const g = s('g', { class: 'hm-room', 'data-room': r.id }, floor, floorLines(r, kind), RUGS[r.type]?.(r), glow, alarm);
+    const rugs = r.set.items.filter((it) => it.rug).map((it) => it.el);
+    const g = s('g', { class: 'hm-room', 'data-room': r.id }, floor, floorLines(r, kind), r.set.first ? RUGS[r.type]?.(r) : rugs, glow, alarm);
     g.addEventListener('click', () => onPick?.(selected === r.id ? 'all' : r.id));
     floorLayer.append(g);
     roomGroups.set(r.id, { floor: g });
@@ -592,7 +794,7 @@ export function homeModel({ rooms, devices, loose = [], selected = 'all', onPick
     if (leftOpen.some(([a]) => a <= r.y + EPS) && backOpen.some(([a]) => a <= r.x + EPS)) back.append(box(r.x - T, r.y - T, T, T, H_BACK, 'wall', 'hm-wall'));
     svg.append(back);
 
-    const items = (FURNISH[r.type] || FURNISH.room)(r).sort((a, b) => a.k - b.k);
+    const items = r.set.items.filter((it) => !it.rug).sort((a, b) => a.k - b.k);
     const g = s('g', { class: 'hm-room hm-furniture', 'data-room': r.id }, items.map((it) => it.el));
     g.addEventListener('click', () => onPick?.(selected === r.id ? 'all' : r.id));
     svg.append(g);
@@ -672,8 +874,9 @@ export function homeModel({ rooms, devices, loose = [], selected = 'all', onPick
     wrap.append(h('button', { type: 'button', class: 'hm-all', onclick: () => onPick?.('all') }, icon('close', 14), 'Tüm odalar'));
   }
   if (onEditPlan) {
-    wrap.append(h('button', { type: 'button', class: 'hm-edit-plan', onclick: () => onEditPlan(plan.rects.map(({ id, name, type, x, y, w, d }) => ({ id, name, type, x, y, w, d }))) },
-      icon('edit', 14), 'Planı düzenle'));
+    // Its own row under the house (and under "Odası olmayan"), so it never covers anything.
+    wrap.append(h('div', { class: 'hm-tools' }, h('button', { type: 'button', class: 'hm-edit-plan', onclick: () => onEditPlan(plan.rects.map(({ id, name, type, look, x, y, w, d }) => ({ id, name, type, look, x, y, w, d }))) },
+      icon('edit', 14), 'Planı düzenle')));
   }
 
   // ---- live states: marker tones, room glow and alarms, the room label's reading ----
