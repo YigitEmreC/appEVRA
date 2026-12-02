@@ -13,6 +13,7 @@ import { homeModel } from '../home-model.js';
 import { offlineBanner } from '../device-health.js';
 import { roomsByFloor } from '../rooms.js';
 import { whoIsHomeText } from '../presence.js';
+import { planFor, loadPlan, onPlan, openPlanEditor } from '../home-plan.js';
 
 // Home follows the person's layout (js/custom.js). In edit mode everything
 // here can be dragged and hidden on the screen itself: the sections, the quick
@@ -124,6 +125,9 @@ export function renderHome(root, cleanup) {
     model.replaceChildren(homeModel({
       rooms: multi ? cur.rooms : rooms(), devices: devs, loose: !multi || cur === groups[0] ? loose : [], selected: room, onPick: pickRoom, onDevice: showDevice,
       floors, floor: cur ? keyOf(cur) : null, onFloor, enter: floorEnter, cleanup: local,
+      // The person's floor plan (js/home-plan.js): sizes and places of the rooms, editable.
+      plan: planFor(cur ? keyOf(cur) : null),
+      onEditPlan: (rects) => openPlanEditor({ rects, floorKey: cur ? keyOf(cur) : null, floorName: multi ? cur.floor.name : '', onSaved: () => draw() }),
     }));
     floorEnter = null;
     chips.hidden = !editing;
@@ -244,6 +248,9 @@ export function renderHome(root, cleanup) {
     draw();
   }));
   cleanup.push(() => { for (const fn of local) { try { fn(); } catch { /* ignore */ } } });
+  // The saved floor plan arrives from Home Assistant (or another phone changed it).
+  cleanup.push(onPlan(() => draw()));
+  loadPlan().then(() => draw()).catch(() => { /* the automatic plan stays */ });
 
   // Safety alerts across the whole home. They can't be moved or hidden.
   const drawAlerts = () => {

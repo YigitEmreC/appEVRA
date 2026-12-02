@@ -2544,3 +2544,36 @@ button.support-opt { font: inherit; text-align: left; cursor: pointer; width: 10
 .adblock-help { margin-top: 12px; }
 .adblock-help > summary { cursor: pointer; font-weight: 650; }
 .adblock-help ol { margin: 8px 0; padding-left: 20px; display: grid; gap: 4px; font-size: 14px; }
+
+/* House model: "Planı düzenle" and the plan editor (js/home-plan.js) */
+.hm-edit-plan { position: absolute; right: 8px; bottom: 8px; display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; opacity: .85; z-index: 3; }
+.hm-edit-plan:hover { opacity: 1; }
+.hm { position: relative; }
+.pe-overlay { position: fixed; inset: 0; z-index: 1000; background: rgb(0 0 0 / .55); display: grid; place-items: center; padding: 16px; }
+.pe-sheet { width: min(1180px, 100%); max-height: calc(100vh - 32px); overflow: auto; background: var(--bg, #121826); color: var(--text); border-radius: 18px; border: 1px solid var(--line); display: grid; grid-template-rows: auto 1fr auto; }
+.pe-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; padding: 16px 18px 8px; }
+.pe-head h2 { margin: 0; font-size: 20px; }
+.pe-head p { margin: 4px 0 0; }
+.pe-body { display: grid; gap: 16px; padding: 8px 18px; grid-template-columns: 1fr; }
+@media (min-width: 900px) { .pe-body { grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr); } }
+.pe-canvas { min-width: 0; }
+.pe-svg { width: 100%; height: auto; max-height: 62vh; display: block; border-radius: 12px; background: var(--card-2); touch-action: none; user-select: none; }
+.pe-grid line { stroke: var(--muted); stroke-opacity: .18; stroke-width: .02; }
+.pe-room rect:first-child { fill: var(--c); fill-opacity: .55; stroke: var(--text); stroke-opacity: .55; stroke-width: .05; cursor: grab; }
+.pe-room.picked rect:first-child { fill-opacity: .8; stroke: var(--accent); stroke-opacity: 1; stroke-width: .09; }
+.pe-room.bad rect:first-child { fill: #e5484d; stroke: #e5484d; }
+.pe-name { font-size: .42px; font-weight: 700; fill: var(--text); pointer-events: none; }
+.pe-size { font-size: .3px; fill: var(--text); opacity: .75; pointer-events: none; }
+.pe-handle { fill: var(--accent); cursor: nwse-resize; }
+.pe-warn { margin: 8px 0 0; color: #e5484d; font-weight: 650; font-size: 14px; }
+.pe-side { display: grid; gap: 14px; align-content: start; }
+.pe-inspector h3 { margin: 0 0 8px; }
+.pe-nums { display: flex; gap: 10px; flex-wrap: wrap; margin: 8px 0; }
+.pe-num { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
+.pe-num .input.short { width: 84px; }
+.pe-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.pe-nudge { display: inline-flex; gap: 4px; }
+.pe-preview-wrap { border-radius: 12px; background: var(--card-2); padding: 8px; }
+.pe-preview-wrap .hm-label, .pe-preview-wrap .hm-edit-plan { pointer-events: none; }
+.pe-foot { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; padding: 12px 18px 16px; border-top: 1px solid var(--line); }
+.pe-foot .sep { flex: 1; }

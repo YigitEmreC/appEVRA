@@ -3,7 +3,10 @@
 // every device as a glowing marker in its room, coloured by what it does (like the house
 // tour on the Evra website). Rooms with a light on glow warm; alarms pulse red.
 //
-//   homeModel({ rooms, devices, loose, selected, onPick, onDevice, floors, floor, onFloor, enter, cleanup }) -> element
+//   homeModel({ rooms, devices, loose, selected, onPick, onDevice, floors, floor, onFloor, enter, plan, onEditPlan, cleanup }) -> element
+//     plan      the person's floor plan for these rooms ({ [area_id]: { x, y, w, d, type } }, js/home-plan.js);
+//               rooms without a place are laid out by themselves under the placed ones
+//     onEditPlan when given, a "Planı düzenle" button opens the plan editor
 //     rooms     the areas to draw, in order (each becomes one room of the plan)
 //     devices   the home's devices; loose: those without a room (a row under the house)
 //     selected  the picked area_id or 'all'
@@ -346,10 +349,60 @@ function layout(rooms) {
   return { rects, rows: rows.length, W, D: rows.length * DEPTH };
 }
 
-// A window on a back wall: on the face y = 0 (along x) or x = 0 (along y).
-function windowOn(axis, from, to) {
+/** The automatic plan for rooms ([{ id, name, type }]): [{ id, x, y, w, d }] in metres. */
+export function autoLayout(rooms) {
+  return layout(rooms.map((r) => ({ ...r, type: WEIGHT[r.type] ? r.type : 'room' }))).rects.map(({ id, x, y, w, d }) => ({ id, x, y, w, d }));
+}
+
+// The plan to draw: rooms where the person placed them; the rest laid out by themselves
+// under those. Moved so the plan starts at 0, 0.
+export function planOf(list, saved = {}) {
+  const placed = [], rest = [];
+  for (const r of list) {
+    const p = saved?.[r.id];
+    if (p && p.w > 0 && p.d > 0 && Number.isFinite(+p.x) && Number.isFinite(+p.y)) placed.push({ ...r, x: +p.x, y: +p.y, w: +p.w, d: +p.d });
+    else rest.push(r);
+  }
+  let rects = placed;
+  if (rest.length) {
+    const below = placed.length ? Math.max(...placed.map((r) => r.y + r.d)) - Math.min(...placed.map((r) => r.y)) : 0;
+    const top = placed.length ? Math.min(...placed.map((r) => r.y)) : 0;
+    const left = placed.length ? Math.min(...placed.map((r) => r.x)) : 0;
+    rects = [...placed, ...layout(rest).rects.map((r) => ({ ...r, x: r.x + left, y: r.y + top + below }))];
+  }
+  const minX = Math.min(...rects.map((r) => r.x)), minY = Math.min(...rects.map((r) => r.y));
+  rects = rects.map((r, i) => ({ ...r, x: r.x - minX, y: r.y - minY, idx: i }));
+  return { rects, W: Math.max(...rects.map((r) => r.x + r.w)), D: Math.max(...rects.map((r) => r.y + r.d)) };
+}
+
+// Which parts of a room's side another room shares: [[from, to]] along that side.
+const EPS = 0.02;
+function shared(r, rects, side) {
+  const out = [];
+  for (const n of rects) {
+    if (n === r) continue;
+    let line = null, a = 0, b = 0;
+    if (side === 'right') { line = Math.abs(n.x - (r.x + r.w)) < EPS; [a, b] = [Math.max(r.y, n.y), Math.min(r.y + r.d, n.y + n.d)]; }
+    if (side === 'left') { line = Math.abs(n.x + n.w - r.x) < EPS; [a, b] = [Math.max(r.y, n.y), Math.min(r.y + r.d, n.y + n.d)]; }
+    if (side === 'front') { line = Math.abs(n.y - (r.y + r.d)) < EPS; [a, b] = [Math.max(r.x, n.x), Math.min(r.x + r.w, n.x + n.w)]; }
+    if (side === 'back') { line = Math.abs(n.y + n.d - r.y) < EPS; [a, b] = [Math.max(r.x, n.x), Math.min(r.x + r.w, n.x + n.w)]; }
+    if (line && b - a > EPS) out.push([a, b]);
+  }
+  return out.sort((p, q) => p[0] - q[0]);
+}
+// The parts of [from, to] not in the shared list: the outside wall.
+function open(from, to, cov) {
+  const out = [];
+  let cur = from;
+  for (const [a, b] of cov) { if (a > cur + EPS) out.push([cur, a]); cur = Math.max(cur, b); }
+  if (to > cur + EPS) out.push([cur, to]);
+  return out;
+}
+
+// A window on an outside wall: along x at y = p, or along y at x = p.
+function windowOn(axis, from, to, p = 0) {
   const [z1, z2] = [0.42, 1.08];
-  const at = (a, z) => (axis === 'x' ? [a, 0, z] : [0, a, z]);
+  const at = (a, z) => (axis === 'x' ? [a, p, z] : [p, a, z]);
   const mid = (from + to) / 2;
   return s('g', { class: 'hm-window' },
     s('polygon', { points: pts([at(from, z1), at(to, z1), at(to, z2), at(from, z2)]) }),
@@ -470,8 +523,10 @@ function floorNav(floors, current, onFloor) {
 
 // ---- the component ------------------------------------------------------------------------
 
-export function homeModel({ rooms, devices, loose = [], selected = 'all', onPick, onDevice, floors = [], floor = null, onFloor, enter = null, cleanup }) {
-  const list = rooms.map((a) => ({ id: a.area_id, name: a.name, type: roomType(a.name) }));
+let modelCount = 0;
+export function homeModel({ rooms, devices, loose = [], selected = 'all', onPick, onDevice, floors = [], floor = null, onFloor, enter = null, plan: saved = {}, onEditPlan = null, cleanup }) {
+  const uid = `hm${++modelCount}`;
+  const list = rooms.map((a) => ({ id: a.area_id, name: a.name, type: saved?.[a.area_id]?.type || roomType(a.name) }));
   const wrap = h('div', { class: 'hm' });
   if (floors.length > 1) {
     wrap.classList.add('has-floors');
@@ -483,7 +538,7 @@ export function homeModel({ rooms, devices, loose = [], selected = 'all', onPick
       h('a', { class: 'btn small', href: '#/devices?tab=rooms' }, icon('plus', 14), 'Oda ekle')));
     return wrap;
   }
-  const plan = layout(list);
+  const plan = planOf(list, saved);
   const { W, D } = plan;
 
   // The drawing's frame: every corner of the walls, plus room above for markers.
@@ -496,7 +551,7 @@ export function homeModel({ rooms, devices, loose = [], selected = 'all', onPick
 
   const svg = s('svg', { class: 'hm-svg', viewBox: `${vb.x.toFixed(1)} ${vb.y.toFixed(1)} ${vb.w.toFixed(1)} ${vb.h.toFixed(1)}`, 'aria-hidden': 'true' });
   const defs = s('defs', null,
-    s('radialGradient', { id: 'hm-glow' }, s('stop', { offset: '0', class: 'hm-glow-a' }), s('stop', { offset: '1', class: 'hm-glow-b' })));
+    s('radialGradient', { id: `${uid}-glow` }, s('stop', { offset: '0', class: 'hm-glow-a' }), s('stop', { offset: '1', class: 'hm-glow-b' })));
   svg.append(defs);
 
   // Floors (with their rugs and light glow), one group per room so a picked room stands out.
@@ -505,11 +560,11 @@ export function homeModel({ rooms, devices, loose = [], selected = 'all', onPick
   for (const r of plan.rects) {
     const kind = FLOOR[r.type] || 'wood';
     const floor = s('polygon', { class: 'hm-floor', style: `--c: var(--hm-floor-${kind})`, points: pts([[r.x, r.y, 0], [r.x + r.w, r.y, 0], [r.x + r.w, r.y + r.d, 0], [r.x, r.y + r.d, 0]]) });
-    const clip = s('clipPath', { id: `hm-clip-${r.row}-${r.col}` }, s('polygon', { points: floor.getAttribute('points') }));
+    const clip = s('clipPath', { id: `${uid}-clip-${r.idx}` }, s('polygon', { points: floor.getAttribute('points') }));
     defs.append(clip);
     const [cx, cy] = proj(r.x + r.w / 2, r.y + r.d / 2);
     const rx = ((r.w + r.d) / 2) * CX * U * 0.75;
-    const glow = s('ellipse', { class: 'hm-room-glow', cx: cx.toFixed(1), cy: cy.toFixed(1), rx: rx.toFixed(1), ry: (rx * 0.58).toFixed(1), fill: 'url(#hm-glow)', 'clip-path': `url(#hm-clip-${r.row}-${r.col})` });
+    const glow = s('ellipse', { class: 'hm-room-glow', cx: cx.toFixed(1), cy: cy.toFixed(1), rx: rx.toFixed(1), ry: (rx * 0.58).toFixed(1), fill: `url(#${uid}-glow)`, 'clip-path': `url(#${uid}-clip-${r.idx})` });
     const alarm = s('polygon', { class: 'hm-room-alarm', points: floor.getAttribute('points') });
     const g = s('g', { class: 'hm-room', 'data-room': r.id }, floor, floorLines(r, kind), RUGS[r.type]?.(r), glow, alarm);
     g.addEventListener('click', () => onPick?.(selected === r.id ? 'all' : r.id));
@@ -518,41 +573,46 @@ export function homeModel({ rooms, devices, loose = [], selected = 'all', onPick
   }
   svg.append(floorLayer);
 
-  // The back walls with their windows.
-  const back = s('g', { class: 'hm-walls' },
-    box(-T, -T, W + T, T, H_BACK, 'wall', 'hm-wall'),
-    box(-T, 0, T, D, H_BACK, 'wall', 'hm-wall'));
-  for (const r of plan.rects) {
-    if (r.row === 0) back.append(windowOn('x', r.x + r.w * 0.3, r.x + r.w * 0.7));
-    if (r.col === 0) back.append(windowOn('y', r.y + r.d * 0.3, r.y + r.d * 0.66));
-  }
-  svg.append(back);
+  // Room by room, back to front: its outside back walls (with windows), its furniture, then
+  // the walls on its right and in front: a wall with a door where another room is next to
+  // it, a low wall where the house ends (cut away, like a doll's house).
+  const order = [...plan.rects].sort((a, b) => (a.x + a.y) - (b.x + b.y) || a.x - b.x);
+  for (const r of order) {
+    const back = s('g', { class: 'hm-walls' });
+    const leftOpen = open(r.y, r.y + r.d, shared(r, plan.rects, 'left'));
+    const backOpen = open(r.x, r.x + r.w, shared(r, plan.rects, 'back'));
+    for (const [a, b] of leftOpen) {
+      back.append(box(r.x - T, a, T, b - a, H_BACK, 'wall', 'hm-wall'));
+      if (b - a >= 1.5) back.append(windowOn('y', a + (b - a) * 0.3, a + (b - a) * 0.66, r.x - T));
+    }
+    for (const [a, b] of backOpen) {
+      back.append(box(a, r.y - T, b - a, T, H_BACK, 'wall', 'hm-wall'));
+      if (b - a >= 1.5) back.append(windowOn('x', a + (b - a) * 0.3, a + (b - a) * 0.7, r.y - T));
+    }
+    if (leftOpen.some(([a]) => a <= r.y + EPS) && backOpen.some(([a]) => a <= r.x + EPS)) back.append(box(r.x - T, r.y - T, T, T, H_BACK, 'wall', 'hm-wall'));
+    svg.append(back);
 
-  // Row by row, back to front: each room's furniture, the wall on its right, then the wall in front of the row.
-  for (let row = 0; row < plan.rows; row++) {
-    const inRow = plan.rects.filter((r) => r.row === row);
-    for (const r of inRow) {
-      const items = (FURNISH[r.type] || FURNISH.room)(r).sort((a, b) => a.k - b.k);
-      const g = s('g', { class: 'hm-room hm-furniture', 'data-room': r.id }, items.map((it) => it.el));
-      g.addEventListener('click', () => onPick?.(selected === r.id ? 'all' : r.id));
-      svg.append(g);
-      roomGroups.get(r.id).furniture = g;
-      if (!r.last) svg.append(wallWithDoor('y', r.x + r.w, r.y, r.y + r.d, r.y + r.d * 0.58, r.y + r.d * 0.58 + 0.9, H_IN));
+    const items = (FURNISH[r.type] || FURNISH.room)(r).sort((a, b) => a.k - b.k);
+    const g = s('g', { class: 'hm-room hm-furniture', 'data-room': r.id }, items.map((it) => it.el));
+    g.addEventListener('click', () => onPick?.(selected === r.id ? 'all' : r.id));
+    svg.append(g);
+    roomGroups.get(r.id).furniture = g;
+
+    const near = s('g');
+    const right = shared(r, plan.rects, 'right');
+    for (const [a, b] of right) {
+      const door = b - a >= 1.4 ? a + (b - a) * 0.55 - 0.45 : null;
+      near.append(wallWithDoor('y', r.x + r.w, a, b, door ?? b, door != null ? door + 0.9 : b, H_IN));
     }
-    if (row < plan.rows - 1) {
-      const wall = s('g');
-      // One door from each room of this row into the next.
-      const gaps = inRow.map((r) => [r.x + r.w * 0.5 - 0.45, r.x + r.w * 0.5 + 0.45]);
-      let from = 0;
-      for (const [g1, g2] of gaps) { wall.append(wallWithDoor('x', (row + 1) * DEPTH, from, g2, g1, g2, H_IN)); from = g2; }
-      wall.append(wallWithDoor('x', (row + 1) * DEPTH, from, W, W, W, H_IN));
-      svg.append(wall);
+    for (const [a, b] of open(r.y, r.y + r.d, right)) near.append(box(r.x + r.w, a, T, b - a, H_FRONT, 'wall', 'hm-wall'));
+    const front = shared(r, plan.rects, 'front');
+    for (const [a, b] of front) {
+      const door = b - a >= 1.4 ? a + (b - a) * 0.45 - 0.45 : null;
+      near.append(wallWithDoor('x', r.y + r.d, a, b, door ?? b, door != null ? door + 0.9 : b, H_IN));
     }
+    for (const [a, b] of open(r.x, r.x + r.w, front)) near.append(box(a, r.y + r.d, b - a, T, H_FRONT, 'wall', 'hm-wall'));
+    svg.append(near);
   }
-  // The low front walls (cut away, like a doll's house).
-  svg.append(s('g', { class: 'hm-walls' },
-    box(0, D, W + T, T, H_FRONT, 'wall', 'hm-wall'),
-    box(W, 0, T, D, H_FRONT, 'wall', 'hm-wall')));
 
   // ---- markers and labels (HTML on top, so they stay sharp and can be tapped) ----
   const layer = h('div', { class: 'hm-layer' });
@@ -610,6 +670,10 @@ export function homeModel({ rooms, devices, loose = [], selected = 'all', onPick
   for (const m of markers) m.btn.classList.toggle('dim', selected !== 'all' && m.room !== null && selected !== m.room);
   if (selected !== 'all') {
     wrap.append(h('button', { type: 'button', class: 'hm-all', onclick: () => onPick?.('all') }, icon('close', 14), 'Tüm odalar'));
+  }
+  if (onEditPlan) {
+    wrap.append(h('button', { type: 'button', class: 'hm-edit-plan', onclick: () => onEditPlan(plan.rects.map(({ id, name, type, x, y, w, d }) => ({ id, name, type, x, y, w, d }))) },
+      icon('edit', 14), 'Planı düzenle'));
   }
 
   // ---- live states: marker tones, room glow and alarms, the room label's reading ----
