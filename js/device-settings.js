@@ -35,7 +35,7 @@ const LABELS = [
   [/window_?(detection|open)/, 'Açık pencere algılama'],
   [/frost|anti_?freez/, 'Donma koruması'],
   [/boost/, 'Hızlı ısıtma'],
-  [/eco/, 'Eko modu'],
+  [/(^|_)eco(_|$)/, 'Eko modu'],
   [/overload|over_?current|max_?power|power_?limit/, 'Aşırı yük koruması'],
   [/overheat|over_?temp/, 'Aşırı ısınma koruması'],
   [/do_?not_?disturb|dnd/, 'Rahatsız etme'],
@@ -55,7 +55,7 @@ const LABELS = [
 const OPTIONS = {
   on: 'Açık', off: 'Kapalı', auto: 'Otomatik', toggle: 'Tersine çevir', previous: 'Önceki durumu', restore: 'Önceki durumu',
   last_state: 'Önceki durumu', memory: 'Önceki durumu', power_on: 'Açık', power_off: 'Kapalı', low: 'Düşük', medium: 'Orta',
-  normal: 'Normal', high: 'Yüksek', unlock: 'Kilitsiz', lock: 'Kilitli', relay: 'Röle durumu', pos: 'Röle durumu', none: 'Yok',
+  normal: 'Normal', high: 'Yüksek', day: 'Gündüz', night: 'Gece', unlock: 'Kilitsiz', lock: 'Kilitli', relay: 'Röle durumu', pos: 'Röle durumu', none: 'Yok',
 };
 const UNITS = { min: 'dk', s: 'sn', h: 'sa', d: 'gün' };
 const SKIP = new Set(['update', 'event', 'image', 'camera', 'media_player', 'scene', 'automation', 'script']);
@@ -68,9 +68,10 @@ function labelFor(id, d) {
   return name.startsWith(own) ? name.slice(own.length).trim() || name : name;
 }
 
-function controlRow(id, d, cleanup) {
+/** One setting as a row: switch, list, slider + number box, or (anything else) its reading. Also used by
+ * views/cameras.js, which handles its own special cases (siren, turning steps, buttons) first. */
+export function controlRow(id, label, cleanup) {
   const dom = domainOf(id);
-  const label = labelFor(id, d);
   const row = (ctrl) => h('div', { class: 'cam-row' }, h('span', { class: 'cam-row-label' }, label), ctrl);
   if (dom === 'switch' || dom === 'light' || dom === 'input_boolean') {
     const sw = toggle(label, (on) => store.call(dom, on ? 'turn_on' : 'turn_off', id));
@@ -117,15 +118,6 @@ function controlRow(id, d, cleanup) {
     }));
     return row(h('span', { class: 'cam-range' }, range, box, unitEl));
   }
-  if (dom === 'button') {
-    const restart = /reboot|restart/.test(textOf(id));
-    const b = h('button', { type: 'button', class: 'btn small' }, restart ? 'Çalıştır' : 'Bas');
-    b.addEventListener('click', () => {
-      if (restart && !confirm(`${deviceName(d)} yeniden başlasın mı? Birkaç saniye çalışmaz.`)) return;
-      store.press(id).then(() => toast(`${label}: tamam`)).catch(() => {});
-    });
-    return row(b);
-  }
   // Readings (sensor, binary_sensor, text…): the value only.
   const val = h('strong', { class: 'cam-num' }, '–');
   cleanup.push(store.watch(id, (s) => {
@@ -135,15 +127,28 @@ function controlRow(id, d, cleanup) {
   return row(val);
 }
 
+function deviceRow(id, d, cleanup) {
+  const label = labelFor(id, d);
+  if (domainOf(id) !== 'button') return controlRow(id, label, cleanup);
+  const restart = /reboot|restart/.test(textOf(id));
+  const b = h('button', { type: 'button', class: 'btn small' }, restart ? 'Çalıştır' : 'Bas');
+  b.addEventListener('click', () => {
+    if (restart && !confirm(`${deviceName(d)} yeniden başlasın mı? Birkaç saniye çalışmaz.`)) return;
+    store.press(id).then(() => toast(`${label}: tamam`)).catch(() => {});
+  });
+  return h('div', { class: 'cam-row' }, h('span', { class: 'cam-row-label' }, label), b);
+}
+
 /** The rows for the device page's Ayarlar card, or null when the device has no settings of its own. */
 export function deviceSettings(d, cleanup) {
   const ents = deviceEntities(d.id).filter((e) => !SKIP.has(domainOf(e.entity_id)) && !e.hidden_by);
-  const config = ents.filter((e) => e.entity_category === 'config' && !e.disabled_by);
-  const tech = ents.filter((e) => e.entity_category === 'diagnostic' && !e.disabled_by);
-  const off = ents.filter((e) => e.entity_category === 'config' && e.disabled_by === 'integration');
+  const config = ents.filter((e) => e.entity_category === 'config');
+  const tech = ents.filter((e) => e.entity_category === 'diagnostic');
+  // deviceEntities leaves out switched-off entities, so these come from the registry itself.
+  const off = [...store.entities.values()].filter((e) => e.device_id === d.id && e.entity_category === 'config' && e.disabled_by === 'integration');
   if (!config.length && !tech.length && !off.length) return null;
   const order = (e) => ({ switch: 0, select: 1, number: 2, button: 3 }[domainOf(e.entity_id)] ?? 4);
-  const rows = (list) => [...list].sort((a, b) => order(a) - order(b)).map((e) => controlRow(e.entity_id, d, cleanup));
+  const rows = (list) => [...list].sort((a, b) => order(a) - order(b)).map((e) => deviceRow(e.entity_id, d, cleanup));
 
   let more = null;
   if (off.length && store.backend?.mode === 'live' && store.backend.enableEntities) {

@@ -16,6 +16,7 @@ import { card, toggle } from '../components.js';
 import { loadData, saveData, cachedData } from '../appdata.js';
 import { camNotifyOn, setCamNotify, detections, trackingSwitch, AWAY_TEMPLATE, HOME_TEMPLATE, presenceNow, upgradePresence } from '../camera-notify.js';
 import { motionConnect, hiddenCamerasCard, nightConnect } from './camera-notify-ui.js';
+import { controlRow as settingRow } from '../device-settings.js';
 
 const KEY = 'cameras';
 const DIR = '/media/evra-kamera';
@@ -999,37 +1000,24 @@ function controlRow(id, cam, cleanup) {
   const dom = domainOf(id);
   const label = labelFor(id, cam);
   const row = (ctrl) => h('div', { class: 'cam-row' }, h('span', { class: 'cam-row-label' }, label), ctrl);
-  if (dom === 'switch' || dom === 'siren' || dom === 'light') {
+  if (dom === 'siren') {
     const sw = toggle(label, (on) => {
-      if (on && dom === 'siren' && !confirm('Alarm şimdi çalsın mı? Çok yüksek seslidir.')) return Promise.reject(new Error('vazgeçildi'));
+      if (on && !confirm('Alarm şimdi çalsın mı? Çok yüksek seslidir.')) return Promise.reject(new Error('vazgeçildi'));
       return store.call(dom, on ? 'turn_on' : 'turn_off', id);
     });
     cleanup.push(store.watch(id, (s) => sw.set(s?.state === 'on', !canSwitch(s))));
     return row(sw);
   }
-  if (dom === 'select') {
-    const sel = h('select', { class: 'select', 'aria-label': label });
-    let opts = '';
-    sel.addEventListener('change', () => store.call('select', 'select_option', id, { option: sel.value }).catch(() => {}));
-    cleanup.push(store.watch(id, (s) => {
-      const list = s?.attributes?.options || [];
-      if (list.join('|') !== opts) { opts = list.join('|'); sel.replaceChildren(...list.map((o) => h('option', { value: o }, OPTIONS[String(o).toLowerCase()] || o))); }
-      sel.value = s?.state;
-      sel.disabled = !isAvailable(s);
-    }));
-    return row(sel);
-  }
-  if (dom === 'number') {
-    const a = store.get(id)?.attributes || {};
+  const turning = dom === 'number' && /pan|tilt/.test(textOf(id));
+  if (['switch', 'light', 'select'].includes(dom) || (dom === 'number' && !turning)) return settingRow(id, label, cleanup);
+  if (turning) {
     // A turning step of hundreds of degrees sends the camera spinning with one press: the slider
     // stops at 90° (the box still takes the camera's own limit).
-    const turning = /pan|tilt/.test(textOf(id));
+    const a = store.get(id)?.attributes || {};
     const min = Number(a.min ?? 0);
     const max = Number(a.max ?? 100);
     const step = Number(a.step ?? 1) || 1;
-    const sliderMax = turning ? Math.min(max, 90) : max;
-    const unit = a.unit_of_measurement || (turning ? '°' : '');
-    const range = h('input', { type: 'range', min, max: sliderMax, step, 'aria-label': label });
+    const range = h('input', { type: 'range', min, max: Math.min(max, 90), step, 'aria-label': label });
     const box = h('input', { type: 'number', min, max, step, class: 'cam-num-input', inputmode: 'decimal', 'aria-label': `${label} (sayı)` });
     const commit = (raw) => {
       let v = Number(String(raw).replace(',', '.'));
@@ -1049,8 +1037,7 @@ function controlRow(id, cam, cleanup) {
       box.value = s?.state ?? '';
       range.disabled = box.disabled = !isAvailable(s);
     }));
-    if (!turning) return row(h('span', { class: 'cam-range' }, range, box, unit ? h('span', { class: 'cam-num' }, unit) : null));
-    // Turning steps: quick choices, and a warning when the step is so big one press spins the camera.
+    // Quick choices, and a warning when the step is so big one press spins the camera.
     const warn = h('small', { class: 'cam-warn', hidden: true }, 'Çok büyük: tek basışta kamera çok döner. 15–30° önerilir.');
     const quick = [5, 15, 30, 45].filter((v) => v >= min && v <= max).map((v) => {
       const b = h('button', { type: 'button', class: 'chip cam-step' }, `${v}°`);
@@ -1060,7 +1047,7 @@ function controlRow(id, cam, cleanup) {
     cleanup.push(store.watch(id, (s) => { warn.hidden = !(Number(s?.state) > 90); }));
     return h('div', { class: 'cam-row cam-row-num' },
       h('span', { class: 'cam-row-label' }, label, warn),
-      h('span', { class: 'cam-range' }, ...quick, range, box, h('span', { class: 'cam-num' }, unit)));
+      h('span', { class: 'cam-range' }, ...quick, range, box, h('span', { class: 'cam-num' }, a.unit_of_measurement || '°')));
   }
   if (dom === 'button') {
     const risky = /format|reboot|restart/.test(textOf(id));

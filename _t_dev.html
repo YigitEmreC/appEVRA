@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Evra</title>
+  <meta name="description" content="Evra: your home's lights, heating, safety sensors and devices in one app.">
+  <meta name="theme-color" content="#0E1322" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#EDEEFB" media="(prefers-color-scheme: light)">
+  <meta name="application-name" content="Evra">
+  <meta name="apple-mobile-web-app-title" content="Evra">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="stylesheet" href="./css/app.css">
+</head>
+<body>
+  <div id="app" class="app">
+    <p class="boot">Loading Evra…</p>
+  </div>
+  <noscript>Evra needs JavaScript switched on.</noscript>
+  <script src="./js/boot.js"></script>
+<script type="module">
+window.addEventListener('error', (e) => document.title = 'ERR ' + e.message);
+window.addEventListener('unhandledrejection', (e) => document.title = 'REJ ' + (e.reason && e.reason.message));
+{ const q = new URLSearchParams(location.search); const th = q.get('theme'); if (th) { const c = JSON.parse(localStorage.getItem('evra.custom') || '{}'); if (c.palette !== th) { c.palette = th; c.background = 'auto'; localStorage.setItem('evra.custom', JSON.stringify(c)); location.reload(); } }
+  if (q.get('panel')) setTimeout(() => window.dispatchEvent(new CustomEvent('evra-customize', { detail: { tab: q.get('panel') } })), 4000); }
+setTimeout(async () => {
+  const { store } = await import('./js/store.js');
+  const devs = [
+    { id: 'plug1', name: 'Salon prizi', manufacturer: 'TP-Link', model: 'P110', area_id: 'salon', config_entries: ['e1'] },
+    { id: 'bulb1', name: 'Mutfak lambası', manufacturer: 'TP-Link', model: 'L530', area_id: 'mutfak', config_entries: ['e2'] },
+  ];
+  const ents = [
+    ['plug1', 'switch.salon_prizi', null], ['plug1', 'sensor.salon_prizi_power', 'Current consumption'],
+    ['plug1', 'select.salon_prizi_power_on_behavior', 'Power on behavior', { entity_category: 'config' }],
+    ['plug1', 'switch.salon_prizi_child_lock', 'Child lock', { entity_category: 'config' }],
+    ['plug1', 'switch.salon_prizi_led', 'LED', { entity_category: 'config' }],
+    ['plug1', 'number.salon_prizi_auto_off', 'Auto off', { entity_category: 'config' }],
+    ['plug1', 'sensor.salon_prizi_signal_level', 'Signal level', { entity_category: 'diagnostic' }],
+    ['plug1', 'button.salon_prizi_restart', 'Restart', { entity_category: 'config' }],
+    ['plug1', 'switch.salon_prizi_overheat', 'Overheat protection', { entity_category: 'config', disabled_by: 'integration' }],
+    ['bulb1', 'light.mutfak_lambasi', null],
+  ];
+  if (store.backend) store.backend = Object.assign(Object.create(store.backend), { mode: 'live', enableEntities: async () => 1 });
+  store.apply({ type: 'registry', devices: [...store.devices.values(), ...devs], areas: [...store.areas.values(), { area_id: 'mutfak', name: 'Mutfak' }, { area_id: 'salon', name: 'Salon' }], floors: [],
+    entities: [...store.entities.values(), ...ents.map(([d, id, n, x]) => ({ entity_id: id, device_id: d, original_name: n, ...(x || {}) }))] });
+  const st = (id, state, attributes = {}) => store.apply({ type: 'update', entity_id: id, state: { entity_id: id, state, attributes, last_changed: new Date().toISOString() } });
+  st('switch.salon_prizi', 'on', { friendly_name: 'Salon prizi' });
+  st('sensor.salon_prizi_power', '42', { unit_of_measurement: 'W', device_class: 'power', friendly_name: 'Salon prizi Current consumption' });
+  st('select.salon_prizi_power_on_behavior', 'previous', { options: ['on', 'off', 'previous'], friendly_name: 'Salon prizi Power on behavior' });
+  st('switch.salon_prizi_child_lock', 'off', { friendly_name: 'Salon prizi Child lock' });
+  st('switch.salon_prizi_led', 'on', { friendly_name: 'Salon prizi LED' });
+  st('number.salon_prizi_auto_off', '30', { min: 1, max: 120, step: 1, unit_of_measurement: 'min', friendly_name: 'Salon prizi Auto off' });
+  st('sensor.salon_prizi_signal_level', '-52', { unit_of_measurement: 'dBm', friendly_name: 'Salon prizi Signal level' });
+  st('button.salon_prizi_restart', 'unknown', { friendly_name: 'Salon prizi Restart' });
+  st('light.mutfak_lambasi', 'on', { brightness: 200, friendly_name: 'Mutfak lambası', supported_color_modes: ['color_temp'], color_mode: 'color_temp', color_temp_kelvin: 3000 });
+}, 2500);
+setTimeout(() => { const t = document.querySelector('.cam-more button'); document.title = 'MORE ' + (t ? t.textContent : 'none') + ' | ROWS ' + document.querySelectorAll('.cam-row').length; }, 8000);
+</script></body>
+</html>
