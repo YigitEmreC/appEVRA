@@ -20,6 +20,7 @@ import { renderChat } from './views/chat.js';
 import { renderScenes } from './views/scenes.js';
 import { renderSupport } from './views/support.js';
 import { renderNotifications } from './views/notifications.js';
+import { refreshAlerts } from './home-care.js';
 import { renderCameras, startCameraHousekeeping } from './views/cameras.js';
 import { openCustomizer } from './views/customize.js';
 import { getCustom, applyLook, ordered, isHidden, isEditing, setEditing, LOCKED_NAV, HEADER_ITEMS } from './custom.js';
@@ -368,4 +369,10 @@ store.onStatus((s) => {
   if (pushChecked || s.state !== 'connected') return;
   pushChecked = true;
   refreshPush().catch(() => { /* not critical; Settings › Notifications shows the state */ });
+  // Once: smart alerts saved by older versions written again (reconnect skips cameras switched off).
+  if (s.mode === 'live') setTimeout(async () => {
+    try { if (localStorage.getItem('evra.alerts2') || !store.all('automation').length) return; } catch { return; }
+    await refreshAlerts().catch(() => {});
+    try { localStorage.setItem('evra.alerts2', '1'); } catch { /* next time again */ }
+  }, 10000);
 });

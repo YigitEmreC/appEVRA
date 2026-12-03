@@ -13,6 +13,7 @@ import { icon } from './icons.js';
 import { card, toggle } from './components.js';
 import { notifyActions } from './notify-links.js';
 import { member, plansUrl } from './account.js';
+import { cameraList } from './views/cameras.js';
 
 // ---- smart alerts ----
 
@@ -36,6 +37,23 @@ function reconnectTargets() {
   return out;
 }
 
+// A camera switched off on purpose (privacy on, or its main switch off) drops off too: not broken,
+// so no reconnecting and no "couldn't connect". Per target entity: [switch, state that means "off"].
+function offOnPurpose(ids) {
+  const map = {};
+  for (const cam of cameraList()) {
+    const sw = [cam.privacy && [cam.privacy, 'on'], cam.power && [cam.power, 'off']].filter(Boolean);
+    if (!sw.length) continue;
+    for (const id of ids) {
+      const e = store.entities.get(id);
+      const d = e && store.devices.get(e.device_id);
+      if (d && (d.id === cam.device?.id || (cam.onvifEntry && (d.config_entries || []).includes(cam.onvifEntry)))) map[id] = sw;
+    }
+  }
+  // True while the trigger's device is not one of those cameras switched off.
+  return `{% set p = ${JSON.stringify(map)} %}{% set ns = namespace(off=false) %}{% for s in p.get(trigger.entity_id, []) %}{% if is_state(s[0], s[1]) %}{% set ns.off = true %}{% endif %}{% endfor %}{{ not ns.off }}`;
+}
+
 const ALERTS = [
   {
     id: 'evra_auto_reconnect', title: 'Kopan cihazları yeniden bağla',
@@ -43,9 +61,11 @@ const ALERTS = [
     config() {
       const ids = reconnectTargets();
       if (!ids.length) throw new Error('Yeniden bağlanabilecek cihaz yok');
+      const on = offOnPurpose(ids);
       return {
         alias: 'Evra: kopan cihazları yeniden bağla', description: 'Evra uygulaması kurdu (Ayarlar → Akıllı uyarılar).', mode: 'queued', max: 25,
         triggers: [{ trigger: 'state', entity_id: ids, to: 'unavailable', for: { minutes: 5 } }],
+        conditions: [{ condition: 'template', value_template: on }],
         actions: [
           {
             // Up to 5 tries: right away, then every ~12 minutes, stopping as soon as it's back.
@@ -56,11 +76,14 @@ const ALERTS = [
                 { action: 'homeassistant.update_entity', target: { entity_id: '{{ trigger.entity_id }}' }, continue_on_error: true },
                 { if: [{ condition: 'template', value_template: "{{ is_state(trigger.entity_id, 'unavailable') }}" }], then: [{ delay: { minutes: 10 } }] },
               ],
-              until: [{ condition: 'template', value_template: "{{ not is_state(trigger.entity_id, 'unavailable') or repeat.index >= 5 }}" }],
+              until: [{ condition: 'or', conditions: [
+                { condition: 'template', value_template: "{{ not is_state(trigger.entity_id, 'unavailable') or repeat.index >= 5 }}" },
+                { condition: 'not', conditions: [{ condition: 'template', value_template: on }] }, // switched off meanwhile
+              ] }],
             },
           },
           {
-            if: [{ condition: 'template', value_template: "{{ is_state(trigger.entity_id, 'unavailable') }}" }],
+            if: [{ condition: 'template', value_template: "{{ is_state(trigger.entity_id, 'unavailable') }}" }, { condition: 'template', value_template: on }],
             then: tell('Cihaz bağlanamadı', '{{ trigger.to_state.name }} 1 saattir ulaşılamıyor; birkaç kez yeniden bağlamayı denedim ama gelmedi. Elektriğini kontrol edin; uygulamada cihazın sayfasından sorun gidermeye bakın ya da Destek\'ten bize yazın.'),
           },
         ],

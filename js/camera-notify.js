@@ -151,16 +151,16 @@ export function presenceNow() {
   return { tracked: tracked.length, home: ps.filter((s) => s.state === 'home').map(name), untracked: ps.filter((s) => !(s.attributes?.device_trackers || []).length).map(name) };
 }
 
-/** Automations saved by older versions used zone.home; written again once with the new test. */
+/** Automations saved by older versions (zone.home, then a light scene) are written again once. */
 export async function upgradePresence(cams, rewriteAway) {
   if (!live()) return;
-  try { if (localStorage.getItem('evra.camPresence2')) return; } catch { /* do it */ }
+  try { if (localStorage.getItem('evra.camPresence3')) return; } catch { /* do it */ }
   await loadCamNotify().catch(() => {});
   for (const cam of cams) {
     if (camNotifyOn(cam) && /away/.test(camNotifySettings(cam).when)) await setCamNotify(cam, true).catch(() => {});
     await rewriteAway?.(cam).catch(() => {});
   }
-  try { localStorage.setItem('evra.camPresence2', '1'); } catch { /* next time again */ }
+  try { localStorage.setItem('evra.camPresence3', '1'); } catch { /* next time again */ }
 }
 
 function whenConditions(s) {

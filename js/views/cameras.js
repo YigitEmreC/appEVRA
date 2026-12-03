@@ -858,31 +858,34 @@ async function setHomeOffPrefs(cam, patch) {
   all[cam.slug] = { ...homeOffPrefs(cam), ...patch };
   await saveData(KEY, { ...settings(), homeOff: all });
 }
+// The lights back to normal: status light on, night vision automatic if it was switched off.
+const lightsOnSteps = (led, nightSel) => [
+  led ? { action: 'switch.turn_on', target: { entity_id: led }, continue_on_error: true } : null,
+  nightSel?.auto ? { if: [{ condition: 'state', entity_id: nightSel.id, state: nightSel.off }], then: [{ action: 'select.select_option', target: { entity_id: nightSel.id }, data: { option: nightSel.auto }, continue_on_error: true }] } : null,
+].filter(Boolean);
+// Same, right now from the app (the lights setting or the whole feature switched off while someone's home).
+async function restoreNow(cam, { camera = false, lights = homeOffPrefs(cam).lights } = {}) {
+  const call = (d, s, data, id) => store.backend.callService(d, s, data, { entity_id: id }).catch(() => {});
+  if (camera) await (cam.privacy ? call('switch', 'turn_off', {}, cam.privacy) : call('switch', 'turn_on', {}, cam.power));
+  if (!lights) return; // Evra never switched them off: left as they are
+  const { led, nightSel } = camLights(cam);
+  if (led && !cam.disabled.includes(led)) await call('switch', 'turn_on', {}, led);
+  if (nightSel?.auto && store.get(nightSel.id)?.state === nightSel.off) await call('select', 'select_option', { option: nightSel.auto }, nightSel.id);
+}
 function awayConfig(cam) {
   const camOn = cam.privacy ? { action: 'switch.turn_off', target: { entity_id: cam.privacy } } : { action: 'switch.turn_on', target: { entity_id: cam.power } };
   const camOff = cam.privacy ? { action: 'switch.turn_on', target: { entity_id: cam.privacy } } : { action: 'switch.turn_off', target: { entity_id: cam.power } };
   const { led, nightSel } = homeOffPrefs(cam).lights ? camLights(cam) : {};
   const lightIds = [led, nightSel?.id].filter(Boolean);
-  const scene = `evra_cam_lights_${cam.slug}`;
-  // Someone home: the lights as they are now are remembered (a scene), then switched off, then the camera.
+  // Someone home: the lights off, then the camera.
   const homeSeq = [
-    ...(lightIds.length ? [
-      { action: 'scene.create', data: { scene_id: scene, snapshot_entities: lightIds }, continue_on_error: true },
-      led ? { action: 'switch.turn_off', target: { entity_id: led }, continue_on_error: true } : null,
-      nightSel ? { action: 'select.select_option', target: { entity_id: nightSel.id }, data: { option: nightSel.off }, continue_on_error: true } : null,
-    ] : []),
+    led ? { action: 'switch.turn_off', target: { entity_id: led }, continue_on_error: true } : null,
+    nightSel ? { action: 'select.select_option', target: { entity_id: nightSel.id }, data: { option: nightSel.off }, continue_on_error: true } : null,
     camOff,
   ].filter(Boolean);
-  // Nobody home: the camera on, the lights back as they were (after a Home Assistant restart the
-  // remembered scene is gone: the status light comes back on, night vision goes to automatic).
-  const awaySeq = [
-    camOn,
-    ...(lightIds.length ? [
-      { action: 'scene.turn_on', target: { entity_id: `scene.${scene}` }, continue_on_error: true },
-      led ? { if: [{ condition: 'state', entity_id: led, state: 'off' }, { condition: 'template', value_template: `{{ states('scene.${scene}') in ['unknown', 'unavailable'] }}` }], then: [{ action: 'switch.turn_on', target: { entity_id: led }, continue_on_error: true }] } : null,
-      nightSel?.auto ? { if: [{ condition: 'state', entity_id: nightSel.id, state: nightSel.off }], then: [{ action: 'select.select_option', target: { entity_id: nightSel.id }, data: { option: nightSel.auto }, continue_on_error: true }] } : null,
-    ] : []),
-  ].filter(Boolean);
+  // Nobody home: the camera on, the status light on, night vision back to automatic. Set directly,
+  // not from a remembered scene: a scene taken after a restart (or while already home) held "off".
+  const awaySeq = [camOn, ...lightsOnSteps(led, nightSel)];
   return {
     alias: `Evra · ${cam.name}: biri evdeyken kapalı`,
     description: 'Evra Kameralar: biri evdeyken kamerayı kapatır (gizlilik' + (lightIds.length ? ', ışıklarıyla' : '') + '), herkes çıkınca açar. Evra uygulamasından kamera kamera ayarlanır.',
@@ -902,7 +905,10 @@ function awayConfig(cam) {
 async function ensureLights(cam) {
   const { led } = camLights(cam);
   if (homeOffPrefs(cam).lights && led && cam.disabled.includes(led)) {
-    await store.backend.enableEntities([led]).catch(() => {});
+    try { await store.backend.enableEntities([led]); } catch {
+      toast('Durum ışığı anahtarı açılamadı: bunun için yönetici hesabıyla giriş gerekir', 'error');
+      return;
+    }
     await new Promise((r) => setTimeout(r, 8000)); // the integration reloads
   }
 }
@@ -915,9 +921,13 @@ async function runAwayNow(cam) {
     await new Promise((r) => setTimeout(r, 1000));
   }
 }
-// Rewrites this camera's "away" automation if it's on (older versions used zone.home).
+// Rewrites this camera's "away" automation if it's on (older versions used zone.home, then a
+// light scene that could keep the status light off). Nobody home now: the lights come back at once.
 const rewriteAway = async (cam) => {
-  if ((cam.privacy || cam.power) && store.all('automation').some((a) => a.attributes?.id === awayId(cam))) await store.backend.saveAutomation(awayId(cam), awayConfig(cam));
+  if (!(cam.privacy || cam.power) || !store.all('automation').some((a) => a.attributes?.id === awayId(cam))) return;
+  await store.backend.saveAutomation(awayId(cam), awayConfig(cam));
+  const p = presenceNow();
+  if (p.tracked && !p.home.length && homeOffPrefs(cam).lights) await restoreNow(cam);
 };
 // "Şu an evde: …" so it's plain why the camera is on or off.
 function presenceLine() {
@@ -929,13 +939,13 @@ function presenceLine() {
 // Things the home does by itself with this camera: Home Assistant automations Evra makes and removes.
 function autoRows(cam, cleanup) {
   const rows = [];
-  const autoToggle = (id, label, hint, config, afterOn) => {
+  const autoToggle = (id, label, hint, config, afterOn, afterOff) => {
     const has = () => store.all('automation').some((a) => a.attributes?.id === id);
     const sw = toggle(label, async (on) => {
       if (!live()) { toast('Örnek evde otomasyon kurulmaz'); throw new Error('demo'); }
       try {
         if (on) { await store.backend.saveAutomation(id, config()); afterOn?.(); }
-        else await store.backend.deleteAutomation(id);
+        else { await store.backend.deleteAutomation(id); afterOff?.(); }
         toast(on ? `${label}: açıldı` : `${label}: kapatıldı`);
       } catch (e) { toast(`Olmadı: ${e.message}`, 'error'); throw e; }
     });
@@ -960,7 +970,7 @@ function autoRows(cam, cleanup) {
   if (cam.privacy || cam.power) {
     // Each camera its own: e.g. the living room one off while someone's home, the door one always on.
     const onAway = () => store.all('automation').some((a) => a.attributes?.id === awayId(cam));
-    autoToggle(awayId(cam), 'Biri evdeyken bu kamerayı kapat', ['Herkes çıkınca kendiliğinden açılır; “Evde kim var”a göre (Ayarlar → Ev). Evdeyken görüntü ve kayıt alınmaz.', ' ', presenceLine()], () => awayConfig(cam), () => runAwayNow(cam));
+    autoToggle(awayId(cam), 'Biri evdeyken bu kamerayı kapat', ['Herkes çıkınca kendiliğinden açılır; “Evde kim var”a göre (Ayarlar → Ev). Evdeyken görüntü ve kayıt alınmaz.', ' ', presenceLine()], () => awayConfig(cam), () => runAwayNow(cam), () => restoreNow(cam, { camera: true }));
     const { led, nightSel } = camLights(cam);
     if (led || nightSel) {
       const what = [led ? 'durum ışığı' : null, nightSel ? 'gece görüşü (kızılötesi)' : null].filter(Boolean).join(' ve ');
@@ -968,14 +978,17 @@ function autoRows(cam, cleanup) {
         if (!live()) { toast('Örnek evde otomasyon kurulmaz'); throw new Error('demo'); }
         try {
           await setHomeOffPrefs(cam, { lights: on });
-          if (onAway()) { await store.backend.saveAutomation(awayId(cam), awayConfig(cam)); runAwayNow(cam); }
+          if (onAway()) {
+            await store.backend.saveAutomation(awayId(cam), awayConfig(cam));
+            if (on) runAwayNow(cam); else restoreNow(cam, { lights: true }); // off: the lights it had switched off come back now
+          }
           toast(on ? 'Evdeyken ışıklar da kapanır' : 'Evdeyken ışıklara dokunulmaz');
         } catch (e) { toast(`Olmadı: ${e.message}`, 'error'); throw e; }
       });
       lsw.set(homeOffPrefs(cam).lights, !live());
       loadData(KEY).then(() => lsw.set(homeOffPrefs(cam).lights, !live())).catch(() => {});
       rows.push(h('div', { class: 'cam-row cam-row-sub' }, h('span', { class: 'cam-row-label' }, 'Işıkları da kapat',
-        h('small', { class: 'muted cam-row-hint' }, `Kamera kapalıyken şunlar da söner: ${what}. Herkes çıkınca eski haline döner.`)), lsw));
+        h('small', { class: 'muted cam-row-hint' }, `Kamera kapalıyken şunlar da söner: ${what}. Herkes çıkınca yeniden yanar.`)), lsw));
     }
   }
   if (!detections(cam).length) rows.unshift(h('p', { class: 'muted small' }, 'Hareket olayları bağlı değil, bu yüzden hareketle bildirim ve kayıt kurulamıyor. Aşağıdaki Kayıt kartında “Hareket algılamayı bağla” ile bir kez bağlayın.'));
