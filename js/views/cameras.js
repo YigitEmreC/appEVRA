@@ -15,7 +15,7 @@ import { icon } from '../icons.js';
 import { card, toggle } from '../components.js';
 import { loadData, saveData, cachedData } from '../appdata.js';
 import { camNotifyOn, setCamNotify, detections, trackingSwitch } from '../camera-notify.js';
-import { motionConnect } from './camera-notify-ui.js';
+import { motionConnect, hiddenCamerasCard, nightConnect } from './camera-notify-ui.js';
 
 const KEY = 'cameras';
 const DIR = '/media/evra-kamera';
@@ -25,6 +25,9 @@ const DEFAULTS = { clipSecs: 30, retainDays: 14 };
 const settings = () => ({ ...DEFAULTS, ...(cachedData(KEY) || {}) });
 
 const live = () => store.backend?.mode === 'live';
+// A switch can be used unless it's unavailable; "unknown" means Home Assistant can't read it back
+// (ONVIF's switches only send), not that it doesn't work.
+const canSwitch = (s) => !!s && s.state !== 'unavailable';
 const domainOf = (id) => id.split('.')[0];
 const textOf = (id) => {
   const e = store.entities.get(id);
@@ -38,27 +41,42 @@ const textOf = (id) => {
 // one is watched (less work for the Pi), the big one recorded.
 // Devices that are the same camera seen by another integration: ONVIF (added for the motion events
 // TP-Link doesn't pass on) shares the camera's network (MAC) address, or was linked when Evra added it.
-const macsOf = (d) => (d?.connections || []).filter((c) => c[0] === 'mac').map((c) => String(c[1]).toLowerCase());
+// MAC addresses compared without separators or case (integrations write them differently).
+const macsOf = (d) => (d?.connections || []).filter((c) => c[0] === 'mac').map((c) => String(c[1]).toLowerCase().replace(/[^0-9a-f]/g, '')).filter(Boolean);
 function twinDevices(device, slug) {
   if (!device) return [];
   const macs = macsOf(device);
-  const link = (cachedData('camLinks') || {})[slug];
+  const all = cachedData('camLinks') || {};
+  const links = [all[slug], all[`${slug}:tapo`]].filter(Boolean);
   return [...store.devices.values()].filter((d) => d.id !== device.id
-    && (macsOf(d).some((m) => macs.includes(m)) || (link && (d.config_entries || []).includes(link))));
+    && (macsOf(d).some((m) => macs.includes(m)) || (d.config_entries || []).some((id) => links.includes(id))));
 }
 // The camera's own picture comes from its main integration; an ONVIF copy of it is left out
 // (otherwise the same camera would show twice, and its recordings folder could change).
+const RANK = { onvif: 2, tapo_control: 1 };
+const rankOf = (e) => RANK[e?.platform] || 0;
 function extraCopy(entityId) {
   const e = store.entities.get(entityId);
-  if (e?.platform !== 'onvif') return false;
-  if (Object.values(cachedData('camLinks') || {}).includes(e.config_entry_id)) return true;
+  if (!rankOf(e)) return false;
   const dev = store.devices.get(e.device_id);
   const near = new Set([e.device_id, ...[...store.devices.values()].filter((d) => macsOf(d).some((m) => macsOf(dev).includes(m))).map((d) => d.id)]);
-  return store.all('camera').some((s) => {
-    const o = store.entities.get(s.entity_id);
-    return o && o.platform !== 'onvif' && near.has(o.device_id) && !o.disabled_by;
+  const linked = Object.values(cachedData('camLinks') || {}).includes(e.config_entry_id);
+  return store.all('camera').some((st) => {
+    const o = store.entities.get(st.entity_id);
+    return o && o.entity_id !== entityId && !o.disabled_by && rankOf(o) < rankOf(e) && (near.has(o.device_id) || linked);
   });
 }
+
+// Cameras taken out of Evra's lists (appdata 'camHidden': [slug, …]): an extra copy of a camera,
+// or one the household doesn't want to see. Home Assistant keeps them.
+export const isCamHidden = (cam) => (cachedData('camHidden') || []).includes(cam.slug);
+export async function setCamHidden(cam, on) {
+  const now = new Set(cachedData('camHidden') || []);
+  if (on) now.add(cam.slug); else now.delete(cam.slug);
+  await saveData('camHidden', [...now]);
+}
+/** The cameras shown in Evra (cameraList without the hidden ones). */
+export const visibleCameras = () => cameraList().filter((c) => !isCamHidden(c));
 
 export function cameraList() {
   const byDevice = new Map();
@@ -79,7 +97,7 @@ export function cameraList() {
     const slug = [...ids].sort()[0].split('.')[1];
     const devIds = device ? new Set([device.id, ...twinDevices(device, slug).map((d) => d.id)]) : new Set();
     const mineAll = device ? [...store.entities.values()].filter((e) => devIds.has(e.device_id) && !ids.includes(e.entity_id) && !e.entity_id.startsWith('camera.')) : [];
-    const others = mineAll.filter((e) => !e.disabled_by).map((e) => e.entity_id);
+    const others = mineAll.filter((e) => !e.disabled_by && !(e.platform === 'onvif' && /_(wiper|autofocus)$/.test(String(e.unique_id || e.entity_id)))).map((e) => e.entity_id);
     // Settings Home Assistant keeps switched off until asked (they can be switched on from Evra).
     const disabled = mineAll.filter((e) => e.disabled_by === 'integration').map((e) => e.entity_id);
     const name = device ? deviceName(device) : store.get(view)?.attributes?.friendly_name || view;
@@ -124,6 +142,7 @@ const LABELS = [
   [/sensitivity/, 'Algılama hassasiyeti'],
   [/motion/, 'Hareket algılama'],
   [/auto_?track|tracking/, 'Hareketi takip et (kendisi döner)'],
+  [/ir_?lamp/, 'Gece görüşü (kızılötesi, siyah-beyaz)'],
   [/night|infrared/, 'Gece görüşü'],
   [/flip|rotat/, 'Görüntüyü ters çevir (tavana takılıysa)'],
   [/lens|distortion/, 'Lens düzeltme'],
@@ -158,12 +177,13 @@ export function renderCameras(main, cleanup, { params }) {
   let drawn = '';
 
   const draw = () => {
-    const cams = cameraList();
-    const sig = cams.map((c) => `${c.key}:${c.ids.join()}:${c.others.length}`).join('|') + `|${picked}`;
+    const cams = visibleCameras();
+    const sig = cams.map((c) => `${c.key}:${c.ids.join()}:${c.others.length}`).join('|') + `|${picked}|${(cachedData('camHidden') || []).join()}`;
     if (sig === drawn) return;
     drawn = sig;
     for (const fn of inner.splice(0)) { try { fn(); } catch { /* ignore */ } }
-    if (!cams.length) { wrap.replaceChildren(emptyCard()); return; }
+    const hiddenCard = hiddenCamerasCard(() => { drawn = ''; draw(); });
+    if (!cams.length) { wrap.replaceChildren(...[emptyCard(), hiddenCard].filter(Boolean)); return; }
     const cam = cams.find((c) => c.ids.includes(picked) || c.key === picked) || cams[0];
     const pick = (c) => {
       picked = c.view;
@@ -172,7 +192,7 @@ export function renderCameras(main, cleanup, { params }) {
       draw();
     };
     const strip = cams.length > 1 ? camStrip(cams, cam, pick, inner) : null;
-    wrap.replaceChildren(...[strip, liveCard(cam, inner), controlsCard(cam, inner), recordCard(cam, inner), clipsCard(cam, inner)].filter(Boolean));
+    wrap.replaceChildren(...[strip, liveCard(cam, inner), controlsCard(cam, inner, () => { drawn = ''; draw(); }), recordCard(cam, inner), clipsCard(cam, inner), hiddenCard].filter(Boolean));
   };
   const inner = [];
   cleanup.push(() => { for (const fn of inner.splice(0)) { try { fn(); } catch { /* ignore */ } } });
@@ -560,6 +580,52 @@ function liveCard(cam, cleanup) {
     powerSw = toggle('Kamera açık', (on) => store.call('switch', on ? 'turn_on' : 'turn_off', cam.power));
     cleanup.push(store.watch(cam.power, (s) => powerSw.set(s?.state === 'on', !isAvailable(s))));
   }
+  // Gece görüşü: in the dark the camera switches to infrared and the picture turns black and white.
+  // A select (auto / on / off) or a switch (ONVIF's "IR lamp": on = infrared, black and white).
+  const night = nightControl(cam);
+  let nightCtl = null;
+  if (night?.kind === 'select') {
+    const sel = h('select', { 'aria-label': 'Gece görüşü', class: 'cam-night-sel' });
+    let opts = '';
+    sel.addEventListener('change', () => store.call('select', 'select_option', night.id, { option: sel.value }).catch(() => {}));
+    cleanup.push(store.watch(night.id, (st) => {
+      const list = st?.attributes?.options || [];
+      if (list.join('|') !== opts) { opts = list.join('|'); sel.replaceChildren(...list.map((o) => h('option', { value: o }, NIGHT_OPTIONS[String(o).toLowerCase()] || OPTIONS[String(o).toLowerCase()] || o))); }
+      sel.value = st?.state;
+      sel.disabled = !isAvailable(st);
+    }));
+    nightCtl = h('label', { class: 'mini-toggle cam-night' }, h('span', null, 'Gece görüşü'), sel);
+  } else if (night?.kind === 'switch') {
+    const seg = h('div', { class: 'segmented cam-night-seg', role: 'radiogroup', 'aria-label': 'Gece görüşü' });
+    const opts = [['off', 'Renkli'], ['on', 'Siyah-beyaz (gece)']];
+    for (const [v, label] of opts) {
+      const b = h('button', { type: 'button', role: 'radio', 'data-v': v }, label);
+      b.addEventListener('click', async () => {
+        try {
+          await store.call('switch', v === 'on' ? 'turn_on' : 'turn_off', night.id);
+          for (const x of seg.children) x.classList.toggle('active', x === b);
+          toast(v === 'on' ? 'Gece görüşü açıldı (siyah-beyaz)' : 'Renkli görüntüye geçildi');
+        } catch { /* store.call said why */ }
+      });
+      seg.append(b);
+    }
+    cleanup.push(store.watch(night.id, (st) => {
+      for (const x of seg.children) {
+        x.classList.toggle('active', st?.state === x.dataset.v);
+        x.disabled = !canSwitch(st);
+      }
+    }));
+    nightCtl = h('div', { class: 'cam-night' }, h('span', { class: 'small' }, 'Gece görüşü'), seg);
+  }
+  const bwHelp = h('details', { class: 'cam-track-help', open: !nightCtl && live() ? undefined : undefined }, h('summary', null, nightCtl ? 'Görüntü siyah-beyaz mı?' : 'Gece görüşü / görüntü siyah-beyaz mı?'),
+    h('p', { class: 'muted small' }, 'Ortam karanlıkken kamera kızılötesine geçer ve görüntü siyah-beyaz olur; bu normaldir (C210’un renkli gece ışığı yoktur). Gündüz de siyah-beyazsa gece görüşü “Açık”ta kalmıştır:'),
+    h('ol', { class: 'cam-steps small' },
+      nightCtl ? h('li', null, 'Yukarıdaki “Gece görüşü”nü ', h('strong', null, night.kind === 'select' ? 'Otomatik' : 'Renkli'), ' yapın.') : null,
+      h('li', null, 'Ya da Tapo uygulaması → kamera → ⚙ Ayarlar → Gece görüşü → ', h('strong', null, 'Otomatik'), '.'),
+      h('li', null, 'Odayı aydınlatın ya da kamerayı pencereye doğrudan bakmayacak yere çevirin (camdaki yansıma kızılötesini bozar).')),
+    night?.kind === 'switch' ? h('p', { class: 'muted small' }, '“Renkli” seçiliyken karanlıkta görüntü kararır; “Siyah-beyaz” kızılötesiyle karanlıkta da görür. Kendi kendine geçmesi (Otomatik) için aşağıdan Tapo eklentisini bağlayın ya da Tapo uygulamasında Gece görüşü → Otomatik yapın.') : null,
+    night?.kind !== 'select' && /tp-?link|tapo/i.test(`${cam.device?.manufacturer || ''} ${cam.device?.model || ''}`) ? nightConnect(cam) : null);
+
   // Hareket takibi: the camera turns by itself to follow what moves (its own setting).
   const track = trackingSwitch(cam);
   let trackSw = null;
@@ -612,8 +678,10 @@ function liveCard(cam, cleanup) {
         powerSw || privSw || trackSw ? h('div', { class: 'cam-btns' },
           powerSw ? h('label', { class: 'mini-toggle' }, powerSw, h('span', null, 'Kamera açık')) : null,
           privSw ? h('label', { class: 'mini-toggle' }, privSw, h('span', null, 'Gizlilik modu')) : null,
-          trackSw ? h('label', { class: 'mini-toggle' }, trackSw, h('span', null, 'Hareket takibi')) : null) : null,
+          trackSw ? h('label', { class: 'mini-toggle' }, trackSw, h('span', null, 'Hareket takibi')) : null,
+          nightCtl) : nightCtl ? h('div', { class: 'cam-btns' }, nightCtl) : null,
         trackNote,
+        bwHelp,
         motionLine,
         !hasPtz && live() ? h('p', { class: 'muted small' }, 'Bu kameranın döndürme düğmeleri Home Assistant’ta görünmüyor (sabit kamera ya da entegrasyon vermiyor).') : null)));
 }
@@ -625,8 +693,8 @@ function recordNow(cam, secs) {
 // ---- the camera's own settings ---------------------------------------------------------------------------
 
 const SKIP_DOMAINS = new Set(['update', 'event', 'image', 'media_player', 'camera']);
-function controlsCard(cam, cleanup) {
-  const used = new Set([...Object.values(cam.ptz), cam.preset, cam.privacy, cam.power, trackingSwitch(cam).on, ...cam.motion].filter(Boolean));
+function controlsCard(cam, cleanup, onHidden) {
+  const used = new Set([...Object.values(cam.ptz), cam.preset, cam.privacy, cam.power, trackingSwitch(cam).on, nightControl(cam)?.id, ...cam.motion].filter(Boolean));
   const ids = cam.others.filter((i) => !used.has(i) && !SKIP_DOMAINS.has(domainOf(i)) && store.get(i));
   const main = ids.filter((i) => store.entities.get(i)?.entity_category !== 'diagnostic');
   const tech = ids.filter((i) => store.entities.get(i)?.entity_category === 'diagnostic');
@@ -663,7 +731,36 @@ function controlsCard(cam, cleanup) {
     h('div', { class: 'cam-rows' },
       lookRow('Görüntüyü 180° çevir (yalnızca bu cihazda)', 'rot'),
       lookRow('Görüntüyü çerçeveye doldur (kenarlar kırpılır)', 'fill')),
-    tech.length ? h('details', { class: 'cam-tech' }, h('summary', null, 'Teknik bilgiler'), h('div', { class: 'cam-rows' }, rows(tech))) : null);
+    tech.length ? h('details', { class: 'cam-tech' }, h('summary', null, 'Teknik bilgiler'), h('div', { class: 'cam-rows' }, rows(tech))) : null,
+    hideButton(cam, onHidden));
+}
+
+const NIGHT_OPTIONS = { auto: 'Otomatik', on: 'Açık (siyah-beyaz)', off: 'Kapalı (renkli)', day: 'Kapalı (renkli)', night: 'Açık (siyah-beyaz)', ir: 'Açık (siyah-beyaz)', color: 'Renkli', full_color: 'Renkli', infrared: 'Açık (siyah-beyaz)' };
+function nightControl(cam) {
+  const re = /night|infrared|ir_?lamp|ir_?cut|day_?night|ir_?mode/;
+  const sels = cam.others.filter((id) => id.startsWith('select.') && re.test(textOf(id)));
+  const sel = sels.find((id) => /switching|day_?night/.test(textOf(id))) || sels[0];
+  if (sel) return { kind: 'select', id: sel };
+  const sw = cam.others.find((id) => id.startsWith('switch.') && re.test(textOf(id)));
+  return sw ? { kind: 'switch', id: sw } : null;
+}
+
+// Takes the camera out of Evra's lists (Home Assistant keeps it); "Çıkarılan kameralar" brings it back.
+function hideButton(cam, onHidden) {
+  const b = h('button', { class: 'btn ghost small cam-hide', type: 'button' }, icon('close', 16), 'Bu kamerayı Evra’dan çıkar');
+  b.addEventListener('click', async () => {
+    if (!confirm(`${cam.name} Kameralar sayfasından ve bildirim listesinden çıkarılsın mı? Bildirimleri kapanır; Home Assistant’tan silinmez. Sayfanın altındaki “Çıkarılan kameralar”dan geri eklenir.`)) return;
+    b.disabled = true;
+    try {
+      if (camNotifyOn(cam)) await setCamNotify(cam, false).catch(() => {});
+      await setCamHidden(cam, true);
+      toast(`${cam.name} çıkarıldı`);
+      try { localStorage.removeItem('evra.camPicked'); } catch { /* none */ }
+      history.replaceState(null, '', '#/cameras');
+      onHidden?.();
+    } catch (e) { toast(`Olmadı: ${e.message}`, 'error'); b.disabled = false; }
+  });
+  return h('div', { class: 'btn-row cam-hide-row' }, b);
 }
 
 function viewPrefs(cam) {
@@ -737,7 +834,7 @@ function controlRow(id, cam, cleanup) {
       if (on && dom === 'siren' && !confirm('Alarm şimdi çalsın mı? Çok yüksek seslidir.')) return Promise.reject(new Error('vazgeçildi'));
       return store.call(dom, on ? 'turn_on' : 'turn_off', id);
     });
-    cleanup.push(store.watch(id, (s) => sw.set(s?.state === 'on', !isAvailable(s))));
+    cleanup.push(store.watch(id, (s) => sw.set(s?.state === 'on', !canSwitch(s))));
     return row(sw);
   }
   if (dom === 'select') {

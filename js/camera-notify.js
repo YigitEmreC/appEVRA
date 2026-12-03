@@ -284,3 +284,113 @@ export function trackingSwitch(cam) {
   const re = /auto_?track|motion_?track|tracking|target_?track/;
   return { on: cam.others.find((id) => id.startsWith('switch.') && re.test(id)) || null, hidden: cam.disabled.find((id) => id.startsWith('switch.') && re.test(id)) || null };
 }
+
+// ---- the camera's own settings through "Tapo: Cameras Control" ----
+// Home Assistant's TP-Link integration has no night vision setting. The community integration
+// "Tapo: Cameras Control" (HACS, domain tapo_control) has it ("Night Vision Switching": auto/on/off),
+// and the camera's other settings and motion too. Its device has the camera's MAC address, so its
+// entities join the same camera in Evra (cameraList); its own camera picture is left out.
+
+export const TAPO_REPO = 'JurajNyiri/HomeAssistant-Tapo-Control';
+
+const TAPO_ERRORS = {
+  invalid_auth: 'Kullanıcı adı ya da şifre yanlış. Tapo uygulamasındaki “Kamera hesabı”nın bilgilerini girin.',
+  invalid_auth_cloud: 'Tapo hesabının şifresi yanlış.',
+  connection_failed: 'Kameraya ulaşılamadı. IP adresini kontrol edin; kamera açık ve aynı ağda mı?',
+  ports_closed: 'Kameranın bağlantı noktaları kapalı. Kamerayı yeniden başlatıp tekrar deneyin.',
+  not_tapo_device: 'Bu adreste bir Tapo kamera yanıt vermiyor. IP adresini kontrol edin.',
+  skip_rtsp_not_checked: 'Kamera hesabının kullanıcı adı ve şifresi gerekiyor.',
+  temporary_suspension: 'Tapo çok fazla hatalı deneme yüzünden hesabı geçici olarak durdurdu. 30 dakika sonra deneyin.',
+  already_configured: '',
+  unknown: 'Kamera beklenmeyen bir hata verdi. Kamerayı yeniden başlatıp tekrar deneyin.',
+};
+
+/** Where Tapo Control stands: 'ready' (can be set up), 'nohacs', 'download' (in HACS, not downloaded) or 'restart' (downloaded, needs a restart). */
+export async function tapoControlState() {
+  if (!live()) return 'nohacs';
+  const b = store.backend;
+  const services = await b.listServices().catch(() => ({}));
+  if (services?.tapo_control) return 'ready';
+  try {
+    const repos = await b.hacsRepos();
+    const r = (repos || []).find((x) => String(x.full_name || '').toLowerCase() === TAPO_REPO.toLowerCase());
+    if (r?.installed) return 'restart';
+    return 'download';
+  } catch {
+    return 'nohacs';
+  }
+}
+
+/** Downloads Tapo Control through HACS (Home Assistant must restart afterwards). */
+export async function downloadTapoControl() {
+  const b = store.backend;
+  const repos = await b.hacsRepos();
+  const r = (repos || []).find((x) => String(x.full_name || '').toLowerCase() === TAPO_REPO.toLowerCase());
+  if (!r) throw new Error('HACS listesinde “Tapo: Cameras Control” bulunamadı');
+  await b.hacsDownload(r.id);
+}
+
+/** Adds the camera to Tapo Control. Resolves to the entry id (null if it was there already). */
+export async function connectTapoControl(cam, { host, username, password, cloudPassword = '', email = '' }) {
+  if (!live()) throw new Error('Örnek evde bağlantı kurulmaz');
+  const b = store.backend;
+  let step;
+  try {
+    step = await b.flowStart('tapo_control');
+  } catch (e) {
+    if (/handler|404|not found/i.test(e.message)) throw new Error('“Tapo: Cameras Control” henüz kurulu değil ya da Home Assistant yeniden başlatılmadı.');
+    throw e;
+  }
+  const flowId = step.flow_id;
+  const answers = {
+    ip: { ip_address: host, control_port: 443 },
+    auth: { username, password, skip_rtsp: false },
+    auth_optional_cloud: cloudPassword ? { cloud_password: cloudPassword } : {},
+    auth_cloud_password: { cloud_password: cloudPassword },
+    auth_klap: { email, password: cloudPassword },
+    other_options: { enable_motion_sensor: true, enable_webhooks: true, enable_time_sync: true, enable_sound_detection: false },
+  };
+  // Send only the fields the form has (the integration's versions differ).
+  const pick = (st) => {
+    const want = answers[st.step_id] || {};
+    const names = (st.data_schema || []).map((f) => f.name);
+    const out = {};
+    for (const [k, v] of Object.entries(want)) if (!names.length || names.includes(k)) out[k] = v;
+    return out;
+  };
+  const seen = {};
+  try {
+    for (let i = 0; i < 8 && step.type === 'form'; i += 1) {
+      const errs = Object.values(step.errors || {});
+      if (errs.length && seen[step.step_id]) {
+        const err = String(errs[0]);
+        throw new Error(TAPO_ERRORS[err] ?? (/suspension/i.test(err) ? TAPO_ERRORS.temporary_suspension : err));
+      }
+      seen[step.step_id] = true;
+      if (step.step_id === 'auth_cloud_password' && !cloudPassword) throw new Error('Bu kamera Tapo hesabınızın şifresini de istiyor: “Tapo hesabı şifresi” kutusunu doldurun.');
+      if (step.step_id === 'auth_klap' && (!email || !cloudPassword)) throw new Error('Bu kamera Tapo hesabınızın e-postasını ve şifresini istiyor: o kutuları doldurun.');
+      step = await b.flowSubmit(flowId, pick(step));
+    }
+    if (step.type === 'create_entry') {
+      const entryId = step.result?.entry_id || (typeof step.result === 'string' ? step.result : null);
+      if (entryId) await saveData('camLinks', { ...(cachedData('camLinks') || {}), [`${cam.slug}:tapo`]: entryId }).catch(() => {});
+      return entryId;
+    }
+    if (step.type === 'abort') {
+      if (step.reason === 'already_configured') return null;
+      throw new Error(TAPO_ERRORS[step.reason] || step.reason);
+    }
+    throw new Error(`beklenmeyen adım (${step.step_id || step.type})`);
+  } catch (e) {
+    if (step?.type === 'form') b.flowAbort(flowId);
+    throw e;
+  }
+}
+
+/** The camera's IP and camera account name typed before (in this browser), to fill the forms again. */
+export function cameraLogin(cam) {
+  try { return JSON.parse(localStorage.getItem(`evra.camLogin.${cam.slug}`) || '{}') || {}; } catch { return {}; }
+}
+export function rememberCameraLogin(cam, host, username) {
+  try { localStorage.setItem(`evra.camLogin.${cam.slug}`, JSON.stringify({ host, username })); } catch { /* not kept */ }
+}

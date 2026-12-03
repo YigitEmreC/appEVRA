@@ -2790,3 +2790,16 @@ button.support-opt { font: inherit; text-align: left; cursor: pointer; width: 10
 .cn-msg.ok { color: var(--ok); }
 .cn-msg.bad { color: var(--danger); }
 .cam-track-help summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+.cn-summary { display: block; margin: -4px 0 10px; font-size: 13px; color: var(--text); opacity: 0.85; }
+.cn-when { flex-wrap: wrap; width: fit-content; max-width: 100%; }
+.cn-hours-box { padding: 10px 12px; border-radius: 12px; background: var(--card-2); }
+.cn-more > summary { cursor: pointer; font-weight: 650; font-size: 14px; padding: 6px 0; color: var(--muted); }
+.cn-more[open] > summary { margin-bottom: 4px; }
+.cn-hide, .cam-hide { margin-left: auto; color: var(--muted); }
+.cam-hide-row { margin-top: 8px; }
+.cam-night select { margin-left: 6px; }
+.cam-night { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cam-night-seg button { padding: 6px 12px; }
+.cam-night-connect { margin-top: 10px; }
+.cn-grid-1 { grid-template-columns: minmax(0, 1fr); }
+.cn-grid-1 .field { grid-column: auto !important; }

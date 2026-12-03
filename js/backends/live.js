@@ -928,6 +928,11 @@ export function createLiveBackend(hassUrl) {
       const all = await send({ type: 'config_entries/flow/progress' });
       return (all || []).filter((f) => f.handler === handler);
     },
+    // HACS, the community store (when it's installed): its list of integrations, and
+    // downloading one (Home Assistant then needs a restart to load it). Admin only.
+    hacsRepos() { return send({ type: 'hacs/repositories/list' }, 30000); },
+    hacsDownload(id, version) { return send({ type: 'hacs/repository/download', repository: String(id), ...(version ? { version } : {}) }, 120000); },
+    restartHomeAssistant() { return send({ type: 'call_service', domain: 'homeassistant', service: 'restart', service_data: {} }, 10000).catch(() => {}); },
     // The integration's own texts for its setup: step titles and descriptions, field
     // names and help, errors and stop reasons (keys like component.<domain>.config.…).
     async flowTranslations(domain) {
