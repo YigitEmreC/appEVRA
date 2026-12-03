@@ -2692,8 +2692,9 @@ button.support-opt { font: inherit; text-align: left; cursor: pointer; width: 10
 .cam-row:last-child { border-bottom: 0; }
 .cam-row-label { flex: 1 1 auto; }
 .cam-row select { max-width: 55%; }
+.cam-row .select { width: auto; padding: 8px 12px; }
 .cam-range { display: inline-flex; align-items: center; gap: 8px; }
-.cam-range input { width: 140px; }
+.cam-range input[type="range"] { width: 140px; accent-color: var(--accent-fill); }
 .cam-num, .cam-val { color: var(--muted); font-size: 13px; white-space: nowrap; }
 .cam-tech { margin-top: 10px; }
 .cam-tech > summary { cursor: pointer; color: var(--muted); font-weight: 650; }

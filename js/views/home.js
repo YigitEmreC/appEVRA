@@ -321,7 +321,7 @@ function hero(roomId, cleanup, ind, editing) {
   const statsEl = statRow.length ? h('div', { class: 'hero-stats' }, statRow.map((id) => stats[id])) : null;
   const el = h('section', { class: 'hero tone-muted' },
     h('div', { class: 'hero-top' }, h('span', { class: 'hero-label' }, icon('thermometer', 16), label ? `İçeride · ${label}` : 'İçeride'), badgeBox),
-    h('div', { class: 'hero-temp' }, temp, h('span', { class: 'hero-deg' }, '°')),
+    h('div', { class: 'hero-temp', hidden: !tempId }, temp, h('span', { class: 'hero-deg' }, '°')),
     rangeBox,
     statsEl);
   for (const box of [badgeBox, rangeBox, statsEl]) if (box) arrangeable(box, 'indicators', { whole: true, all: allIds });

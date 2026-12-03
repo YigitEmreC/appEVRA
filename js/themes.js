@@ -51,6 +51,8 @@ export const PRESETS = {
   retro: ['retro', 'stars'],
   bosphorus: ['glow', 'stars', 'moon', 'istanbul'],
   kizkulesi: ['dusk', 'gulls', 'istanbul'],
+  amber: ['dusk', 'fireflies', 'stars'],
+  moonlight: ['glow', 'moon', 'waves', 'stars'],
 };
 
 // ---- themes ------------------------------------------------------------------------
@@ -150,6 +152,18 @@ export const PALETTES = [
     dark: { bg: '#1A0E1C', card: '#26152A', card2: '#331D38', card3: '#43284A', muted: '#C9A7C4' },
     light: { bg: '#FFF2EC', card: '#FFFBF9', card2: '#F8E2DC', card3: '#F2CBC4', accent: '#A8432F', text: '#36141A', muted: '#85605F' },
   },
+  {
+    id: 'amber', name: 'Amber gece', motion: 'amber', m: ['#f5a623', '#ffcf7a', '#ff8a3d'], btn: '#F5A623',
+    p: pastels('#F5B85C', '#FFD58A', '#E8A98A', '#C9C98A', '#F2D9B5', '#F6E8CF', '#E6C49A', '#EED9BE', '#FFF6E8', '#FBEFDD'),
+    dark: { bg: '#04060B', card: '#0E1118', card2: '#171B25', card3: '#222836', muted: '#B5A78F', line: 'rgb(245 166 35 / 0.12)', lineStrong: 'rgb(245 166 35 / 0.26)' },
+    light: { bg: '#FFF6E8', card: '#FFFDF9', card2: '#F7EAD4', card3: '#F2D9B5', accent: '#A8650C', text: '#2A1A06', muted: '#7D6A4E' },
+  },
+  {
+    id: 'moonlight', name: 'Ay ışığı', motion: 'moonlight', m: ['#c9d6ff', '#7aa2ff', '#e8eeff'], btn: '#C9D6FF',
+    p: pastels('#A9BCF2', '#B8DCF5', '#C4C6EE', '#A8D6CC', '#D6DEF4', '#E2EEF2', '#C3CDEA', '#D8DEEE', '#F2F5FD', '#E9EEF9'),
+    dark: { bg: '#060A16', card: '#0E1424', card2: '#161E33', card3: '#202A44', muted: '#A4AFCB' },
+    light: { bg: '#F2F5FD', card: '#ffffff', card2: '#E5EBF8', card3: '#D6DEF4', accent: '#3A55A6', text: '#111A33', muted: '#56607E' },
+  },
   // Still themes
   {
     id: 'evra', name: 'Evra',
@@ -186,6 +200,30 @@ export const PALETTES = [
     p: pastels('#B8BEC9', '#A9C4D6', '#C2C2CC', '#B4C4B4', '#D4D7DD', '#DFE3DF', '#C6CBD3', '#D8DBE0', '#F1F2F4', '#ECEEF0'),
     dark: { bg: '#0F1012', card: '#18191C', card2: '#222327', card3: '#2E3035', muted: '#9A9DA5' },
     light: { bg: '#F1F2F4', card: '#ffffff', card2: '#E6E8EB', card3: '#D4D7DD', accent: '#4A5260', text: '#1C1E22', muted: '#646973' },
+  },
+  {
+    id: 'sakura', name: 'Sakura',
+    p: pastels('#F2A9C4', '#F7C6D6', '#D9B0E0', '#B8D8C0', '#F5D6E1', '#F8E7EC', '#EBC0D0', '#F0D7E0', '#FDF2F6', '#FAEAF0'),
+    dark: { bg: '#170F14', card: '#22161D', card2: '#2E1E28', card3: '#3D2835', muted: '#C3A3B3' },
+    light: { bg: '#FDF2F6', card: '#ffffff', card2: '#F8E4EC', card3: '#F5D6E1', accent: '#B03F6E', text: '#36121F', muted: '#866171' },
+  },
+  {
+    id: 'sand', name: 'Kum',
+    p: pastels('#D9BF94', '#E8D3AE', '#CDB9A2', '#BFC79A', '#EADFCB', '#F1E9D8', '#DDCDB2', '#E8DDCA', '#FAF6EE', '#F5EFE3'),
+    dark: { bg: '#15120D', card: '#1F1B14', card2: '#2A251C', card3: '#373026', muted: '#B5A890' },
+    light: { bg: '#FAF6EE', card: '#FFFDF8', card2: '#F1E9D8', card3: '#EADFCB', accent: '#8A6A2E', text: '#2B2214', muted: '#76684F' },
+  },
+  {
+    id: 'mint', name: 'Nane',
+    p: pastels('#8FD9C0', '#A6E6DA', '#A9CBE0', '#B3E0A6', '#CBEDE2', '#DDF4EC', '#B5E0D2', '#D0EAE2', '#F0FBF7', '#E6F7F1'),
+    dark: { bg: '#0A1613', card: '#11211D', card2: '#182D28', card3: '#213B35', muted: '#93B8AE' },
+    light: { bg: '#F0FBF7', card: '#ffffff', card2: '#E0F4EC', card3: '#CBEDE2', accent: '#1F7F64', text: '#0F2B24', muted: '#517A6F' },
+  },
+  {
+    id: 'midnight', name: 'Gece yarısı',
+    p: pastels('#8FA8F0', '#8FD0F5', '#B2B4EE', '#93D6B8', '#C9D2F2', '#D5EEE6', '#B7C3EA', '#CDD4EE', '#F1F3FC', '#E7ECF9'),
+    dark: { bg: '#000000', card: '#0A0B10', card2: '#12141C', card3: '#1C1F2A', muted: '#9AA2BC', line: 'rgb(143 168 240 / 0.12)', lineStrong: 'rgb(143 168 240 / 0.24)' },
+    light: { bg: '#F1F3FC', card: '#ffffff', card2: '#E4E8F7', card3: '#C9D2F2', accent: '#3349A8', text: '#0B1230', muted: '#525C80' },
   },
   {
     id: 'contrast', name: 'Yüksek kontrast',

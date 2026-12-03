@@ -1,5 +1,6 @@
 import { CATEGORIES, PRODUCTS, productById, productForDevice, PAIRING_LABEL } from '../catalog.js';
 import { offlineBanner, connectionCard } from '../device-health.js';
+import { deviceSettings } from '../device-settings.js';
 import { store, userDevices, sortedAreas, deviceName, areaName, deviceEntities } from '../store.js';
 import { h, num, numVal, isAvailable, toast, sleep, fold } from '../util.js';
 import { icon } from '../icons.js';
@@ -353,13 +354,14 @@ function renderDetail(root, cleanup, deviceId) {
           h('strong', null, s ? `${s.state}${unit ? ' ' + unit : ''}` : '–'));
       }));
     }));
+    const own = deviceSettings(d, local);
     root.replaceChildren(
       backLink('#/devices', 'Cihazlar'),
       h('header', { class: 'detail-head' },
         h('span', { class: 'detail-icon' }, icon(kindIcon(d), 26)),
         h('div', null, h('h2', null, deviceName(d)), h('p', { class: 'muted' }, productLine(p, d, true)))),
       h('div', { class: 'detail-grid' },
-        h('div', { class: 'detail-main' }, deviceCardFor(d, local)),
+        h('div', { class: 'detail-main' }, deviceCardFor(d, local), own ? card({ title: 'Cihaz ayarları', iconName: 'gear' }, own) : null),
         h('div', { class: 'detail-side' },
           connectionCard(d, local),
           card({ title: 'Ayarlar', iconName: 'gear' },

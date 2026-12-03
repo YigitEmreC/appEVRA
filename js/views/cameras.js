@@ -1008,7 +1008,7 @@ function controlRow(id, cam, cleanup) {
     return row(sw);
   }
   if (dom === 'select') {
-    const sel = h('select', { 'aria-label': label });
+    const sel = h('select', { class: 'select', 'aria-label': label });
     let opts = '';
     sel.addEventListener('change', () => store.call('select', 'select_option', id, { option: sel.value }).catch(() => {}));
     cleanup.push(store.watch(id, (s) => {

@@ -1,0 +1,164 @@
+// The device's own settings on its page (Cihazlar → a device): what Home Assistant marks as
+// "config" (status LED, power-on behaviour, child lock, calibration, auto-off…) as switches,
+// lists and sliders with Turkish names, and its "diagnostic" readings under "Teknik bilgiler".
+// Cameras have their own, fuller version (views/cameras.js controlsCard); the rows look the same.
+
+import { store, deviceEntities, deviceName } from './store.js';
+import { h, toast, isAvailable } from './util.js';
+import { icon } from './icons.js';
+import { toggle } from './components.js';
+
+const domainOf = (id) => id.split('.')[0];
+const textOf = (id) => {
+  const e = store.entities.get(id);
+  return `${id} ${e?.original_name || ''} ${e?.translation_key || ''}`.toLowerCase().replace(/[\s-]+/g, '_');
+};
+
+// Turkish names for settings smart plugs, bulbs, sensors, thermostats and switches commonly have;
+// anything else keeps Home Assistant's name.
+const LABELS = [
+  [/power_?on|restore|power_?outage|startup_?(on_?off|behavior)|relay_?status/, 'Elektrik gelince'],
+  [/child_?lock|keypad_?lock|physical_?control/, 'Çocuk kilidi (tuşlar kilitli)'],
+  [/backlight/, 'Arka ışık'],
+  [/(^|_)led(_|$)|indicator|status_?light/, 'Durum ışığı'],
+  [/temp\w*_?(offset|calibration)|(offset|calibration)\w*_?temp/, 'Sıcaklık düzeltmesi'],
+  [/humid\w*_?(offset|calibration)|(offset|calibration)\w*_?humid/, 'Nem düzeltmesi'],
+  [/calibrat/, 'Kalibre et'],
+  [/auto_?off|countdown|(^|_)timer/, 'Kendiliğinden kapanma'],
+  [/occupancy_?timeout|motion_?timeout|clear_?(delay|time)|cooldown/, 'Hareket bitince bekleme'],
+  [/sensitivity/, 'Algılama hassasiyeti'],
+  [/transition/, 'Yumuşak açılıp kapanma süresi'],
+  [/start_?up_?(brightness|current_?level)/, 'Açılış parlaklığı'],
+  [/start_?up_?color/, 'Açılış rengi'],
+  [/min_?(brightness|level)/, 'En düşük parlaklık'],
+  [/max_?(brightness|level)/, 'En yüksek parlaklık'],
+  [/window_?(detection|open)/, 'Açık pencere algılama'],
+  [/frost|anti_?freez/, 'Donma koruması'],
+  [/boost/, 'Hızlı ısıtma'],
+  [/eco/, 'Eko modu'],
+  [/overload|over_?current|max_?power|power_?limit/, 'Aşırı yük koruması'],
+  [/overheat|over_?temp/, 'Aşırı ısınma koruması'],
+  [/do_?not_?disturb|dnd/, 'Rahatsız etme'],
+  [/(^|_)volume/, 'Ses'],
+  [/buzzer|beep|sound/, 'Bip sesi'],
+  [/reverse|invert|direction/, 'Yönü ters çevir'],
+  [/identify/, 'Kendini göster (yanıp söner)'],
+  [/reboot|restart/, 'Yeniden başlat'],
+  [/signal|rssi|linkquality|wifi/, 'Sinyal'],
+  [/battery/, 'Pil'],
+  [/voltage/, 'Gerilim'],
+  [/firmware|version/, 'Yazılım'],
+  [/(^|_)ip(_|$)|ip_?address/, 'IP adresi'],
+  [/uptime/, 'Açık kaldığı süre'],
+  [/last_?seen/, 'Son görülme'],
+];
+const OPTIONS = {
+  on: 'Açık', off: 'Kapalı', auto: 'Otomatik', toggle: 'Tersine çevir', previous: 'Önceki durumu', restore: 'Önceki durumu',
+  last_state: 'Önceki durumu', memory: 'Önceki durumu', power_on: 'Açık', power_off: 'Kapalı', low: 'Düşük', medium: 'Orta',
+  normal: 'Normal', high: 'Yüksek', unlock: 'Kilitsiz', lock: 'Kilitli', relay: 'Röle durumu', pos: 'Röle durumu', none: 'Yok',
+};
+const UNITS = { min: 'dk', s: 'sn', h: 'sa', d: 'gün' };
+const SKIP = new Set(['update', 'event', 'image', 'camera', 'media_player', 'scene', 'automation', 'script']);
+
+function labelFor(id, d) {
+  const hit = LABELS.find(([re]) => re.test(textOf(id)));
+  if (hit) return hit[1];
+  const name = store.get(id)?.attributes?.friendly_name || store.entities.get(id)?.original_name || id;
+  const own = deviceName(d);
+  return name.startsWith(own) ? name.slice(own.length).trim() || name : name;
+}
+
+function controlRow(id, d, cleanup) {
+  const dom = domainOf(id);
+  const label = labelFor(id, d);
+  const row = (ctrl) => h('div', { class: 'cam-row' }, h('span', { class: 'cam-row-label' }, label), ctrl);
+  if (dom === 'switch' || dom === 'light' || dom === 'input_boolean') {
+    const sw = toggle(label, (on) => store.call(dom, on ? 'turn_on' : 'turn_off', id));
+    cleanup.push(store.watch(id, (s) => sw.set(s?.state === 'on', !s || s.state === 'unavailable')));
+    return row(sw);
+  }
+  if (dom === 'select') {
+    const sel = h('select', { class: 'select', 'aria-label': label });
+    let opts = '';
+    sel.addEventListener('change', () => store.call('select', 'select_option', id, { option: sel.value }).catch(() => {}));
+    cleanup.push(store.watch(id, (s) => {
+      const list = s?.attributes?.options || [];
+      if (list.join('|') !== opts) { opts = list.join('|'); sel.replaceChildren(...list.map((o) => h('option', { value: o }, OPTIONS[String(o).toLowerCase()] || o))); }
+      sel.value = s?.state;
+      sel.disabled = !isAvailable(s);
+    }));
+    return row(sel);
+  }
+  if (dom === 'number') {
+    // Limits and unit come with the state, which can arrive after the page is drawn.
+    let min = 0; let max = 100; let step = 1;
+    const range = h('input', { type: 'range', 'aria-label': label });
+    const box = h('input', { type: 'number', class: 'cam-num-input', inputmode: 'decimal', 'aria-label': `${label} (sayı)` });
+    const unitEl = h('span', { class: 'cam-num' });
+    const commit = (raw) => {
+      let v = Number(String(raw).replace(',', '.'));
+      if (!Number.isFinite(v)) return;
+      v = Math.min(max, Math.max(min, Math.round(v / step) * step));
+      range.value = box.value = v;
+      store.call('number', 'set_value', id, { value: v }).catch(() => {});
+    };
+    range.addEventListener('input', () => { box.value = range.value; });
+    range.addEventListener('change', () => commit(range.value));
+    box.addEventListener('change', () => commit(box.value));
+    cleanup.push(store.watch(id, (s) => {
+      const a = s?.attributes || {};
+      min = Number(a.min ?? 0); max = Number(a.max ?? 100); step = Number(a.step ?? 1) || 1;
+      for (const el of [range, box]) Object.assign(el, { min, max, step });
+      unitEl.textContent = UNITS[a.unit_of_measurement] ?? a.unit_of_measurement ?? '';
+      if (document.activeElement === range || document.activeElement === box) return;
+      range.value = s?.state;
+      box.value = s?.state ?? '';
+      range.disabled = box.disabled = !isAvailable(s);
+    }));
+    return row(h('span', { class: 'cam-range' }, range, box, unitEl));
+  }
+  if (dom === 'button') {
+    const restart = /reboot|restart/.test(textOf(id));
+    const b = h('button', { type: 'button', class: 'btn small' }, restart ? 'Çalıştır' : 'Bas');
+    b.addEventListener('click', () => {
+      if (restart && !confirm(`${deviceName(d)} yeniden başlasın mı? Birkaç saniye çalışmaz.`)) return;
+      store.press(id).then(() => toast(`${label}: tamam`)).catch(() => {});
+    });
+    return row(b);
+  }
+  // Readings (sensor, binary_sensor, text…): the value only.
+  const val = h('strong', { class: 'cam-num' }, '–');
+  cleanup.push(store.watch(id, (s) => {
+    const unit = UNITS[s?.attributes?.unit_of_measurement] ?? s?.attributes?.unit_of_measurement;
+    val.textContent = !s || s.state === 'unavailable' || s.state === 'unknown' ? '–' : `${OPTIONS[s.state] || s.state}${unit ? ' ' + unit : ''}`;
+  }));
+  return row(val);
+}
+
+/** The rows for the device page's Ayarlar card, or null when the device has no settings of its own. */
+export function deviceSettings(d, cleanup) {
+  const ents = deviceEntities(d.id).filter((e) => !SKIP.has(domainOf(e.entity_id)) && !e.hidden_by);
+  const config = ents.filter((e) => e.entity_category === 'config' && !e.disabled_by);
+  const tech = ents.filter((e) => e.entity_category === 'diagnostic' && !e.disabled_by);
+  const off = ents.filter((e) => e.entity_category === 'config' && e.disabled_by === 'integration');
+  if (!config.length && !tech.length && !off.length) return null;
+  const order = (e) => ({ switch: 0, select: 1, number: 2, button: 3 }[domainOf(e.entity_id)] ?? 4);
+  const rows = (list) => [...list].sort((a, b) => order(a) - order(b)).map((e) => controlRow(e.entity_id, d, cleanup));
+
+  let more = null;
+  if (off.length && store.backend?.mode === 'live' && store.backend.enableEntities) {
+    more = h('button', { type: 'button', class: 'btn small' }, icon('plus', 16), `${off.length} ayar daha göster`);
+    more.addEventListener('click', async () => {
+      more.disabled = true;
+      try {
+        const n = await store.backend.enableEntities(off.map((e) => e.entity_id));
+        toast(n ? `${n} ayar açıldı; birkaç saniye içinde listede görünür` : 'Açılacak ayar kalmadı');
+      } catch (e) { toast(`Açılamadı (yönetici girişi gerekir): ${e.message}`, 'error'); more.disabled = false; }
+    });
+  }
+  return [
+    config.length ? h('div', { class: 'cam-rows' }, rows(config)) : null,
+    more ? h('div', { class: 'cam-more' }, more, h('small', { class: 'muted' }, 'Home Assistant’ın başta kapalı tuttuğu ayarlar.')) : null,
+    tech.length ? h('details', { class: 'cam-tech' }, h('summary', null, 'Teknik bilgiler'), h('div', { class: 'cam-rows' }, rows(tech))) : null,
+  ];
+}
