@@ -68,20 +68,33 @@ function labelFor(id, d) {
   return name.startsWith(own) ? name.slice(own.length).trim() || name : name;
 }
 
+// Some devices (Tapo cameras, cloud ones) answer only after they've applied a setting and read
+// everything back, which can take longer than Home Assistant's usual 15 s: wait up to a minute, and on
+// a failure show what the device really has.
+export async function setting(id, dom, service, data, back) {
+  try {
+    await store.backend.callService(dom, service, data, { entity_id: id }, 60000);
+  } catch (e) {
+    toast(/yanıt vermedi/.test(e.message) ? 'Cihaz bir dakikadır yanıt vermiyor; açık ve bağlı mı?' : `Ayar değişmedi: ${e.message}`, 'error');
+    back?.(store.get(id));
+    throw e;
+  }
+}
+
 /** One setting as a row: switch, list, slider + number box, or (anything else) its reading. Also used by
  * views/cameras.js, which handles its own special cases (siren, turning steps, buttons) first. */
 export function controlRow(id, label, cleanup) {
   const dom = domainOf(id);
   const row = (ctrl) => h('div', { class: 'cam-row' }, h('span', { class: 'cam-row-label' }, label), ctrl);
   if (dom === 'switch' || dom === 'light' || dom === 'input_boolean') {
-    const sw = toggle(label, (on) => store.call(dom, on ? 'turn_on' : 'turn_off', id));
+    const sw = toggle(label, (on) => setting(id, dom, on ? 'turn_on' : 'turn_off', {}));
     cleanup.push(store.watch(id, (s) => sw.set(s?.state === 'on', !s || s.state === 'unavailable')));
     return row(sw);
   }
   if (dom === 'select') {
     const sel = h('select', { class: 'select', 'aria-label': label });
     let opts = '';
-    sel.addEventListener('change', () => store.call('select', 'select_option', id, { option: sel.value }).catch(() => {}));
+    sel.addEventListener('change', () => setting(id, 'select', 'select_option', { option: sel.value }, (s) => { sel.value = s?.state; }).catch(() => {}));
     cleanup.push(store.watch(id, (s) => {
       const list = s?.attributes?.options || [];
       if (list.join('|') !== opts) { opts = list.join('|'); sel.replaceChildren(...list.map((o) => h('option', { value: o }, OPTIONS[String(o).toLowerCase()] || o))); }
@@ -101,7 +114,7 @@ export function controlRow(id, label, cleanup) {
       if (!Number.isFinite(v)) return;
       v = Math.min(max, Math.max(min, Math.round(v / step) * step));
       range.value = box.value = v;
-      store.call('number', 'set_value', id, { value: v }).catch(() => {});
+      setting(id, 'number', 'set_value', { value: v }, (s) => { range.value = s?.state; box.value = s?.state ?? ''; }).catch(() => {});
     };
     range.addEventListener('input', () => { box.value = range.value; });
     range.addEventListener('change', () => commit(range.value));

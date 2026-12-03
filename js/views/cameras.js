@@ -16,7 +16,7 @@ import { card, toggle } from '../components.js';
 import { loadData, saveData, cachedData } from '../appdata.js';
 import { camNotifyOn, setCamNotify, detections, trackingSwitch, AWAY_TEMPLATE, HOME_TEMPLATE, presenceNow, upgradePresence } from '../camera-notify.js';
 import { motionConnect, hiddenCamerasCard, nightConnect } from './camera-notify-ui.js';
-import { controlRow as settingRow } from '../device-settings.js';
+import { controlRow as settingRow, setting } from '../device-settings.js';
 
 const KEY = 'cameras';
 const DIR = '/media/evra-kamera';
@@ -649,7 +649,7 @@ function liveCard(cam, cleanup) {
   if (night?.kind === 'select') {
     const sel = h('select', { 'aria-label': 'Gece görüşü', class: 'cam-night-sel' });
     let opts = '';
-    sel.addEventListener('change', () => store.call('select', 'select_option', night.id, { option: sel.value }).catch(() => {}));
+    sel.addEventListener('change', () => setting(night.id, 'select', 'select_option', { option: sel.value }, (st) => { sel.value = st?.state; }).catch(() => {}));
     cleanup.push(store.watch(night.id, (st) => {
       const list = st?.attributes?.options || [];
       if (list.join('|') !== opts) { opts = list.join('|'); sel.replaceChildren(...list.map((o) => h('option', { value: o }, NIGHT_OPTIONS[String(o).toLowerCase()] || OPTIONS[String(o).toLowerCase()] || o))); }
