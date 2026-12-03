@@ -53,6 +53,9 @@ export const PRESETS = {
   kizkulesi: ['dusk', 'gulls', 'istanbul'],
   amber: ['dusk', 'fireflies', 'stars'],
   moonlight: ['glow', 'moon', 'waves', 'stars'],
+  deco: ['glow', 'draw', 'stars'],
+  ukiyoe: ['glow', 'waves', 'moon'],
+  neon: ['glow', 'lines', 'orbs'],
 };
 
 // ---- themes ------------------------------------------------------------------------
@@ -164,6 +167,24 @@ export const PALETTES = [
     dark: { bg: '#060A16', card: '#0E1424', card2: '#161E33', card3: '#202A44', muted: '#A4AFCB' },
     light: { bg: '#F2F5FD', card: '#ffffff', card2: '#E5EBF8', card3: '#D6DEF4', accent: '#3A55A6', text: '#111A33', muted: '#56607E' },
   },
+  {
+    id: 'deco', name: 'Art Deco', motion: 'deco', m: ['#d4af37', '#1f8a70', '#8c1c3a'], btn: '#D4AF37',
+    p: pastels('#E2C774', '#9FD8C4', '#D9A3B0', '#8FCFB0', '#EADDB8', '#E6F0E3', '#D8C69A', '#E9DEC5', '#FBF6EA', '#F3ECDC'),
+    dark: { bg: '#0B0907', card: '#16120D', card2: '#211B13', card3: '#2E261B', muted: '#B8A88A', line: 'rgb(212 175 55 / 0.14)', lineStrong: 'rgb(212 175 55 / 0.3)' },
+    light: { bg: '#FBF6EA', card: '#FFFDF8', card2: '#F3EAD3', card3: '#E8D9B3', accent: '#8A6A12', text: '#1E1708', muted: '#6E6247' },
+  },
+  {
+    id: 'ukiyoe', name: 'Ukiyo-e', motion: 'ukiyoe', m: ['#2f5d9a', '#c8323c', '#e8dcc0'], btn: '#E8705F',
+    p: pastels('#7FA3D6', '#A9C8E6', '#C9A0A8', '#A8C9A0', '#D6DCE8', '#E8ECE0', '#B9C6DD', '#D3D9E4', '#F5EFE2', '#EEE6D6'),
+    dark: { bg: '#0A1424', card: '#122036', card2: '#1A2C48', card3: '#243A5C', muted: '#A7B4CB' },
+    light: { bg: '#F5EFE2', card: '#FFFCF5', card2: '#ECE3D0', card3: '#DED2B8', accent: '#1F3F6E', text: '#141B2B', muted: '#5E6578' },
+  },
+  {
+    id: 'neon', name: 'Neon tabela', motion: 'neon', m: ['#1ff2d9', '#ff3d9e', '#3d75ff'], btn: '#1FF2D9',
+    p: pastels('#5FE8DA', '#8FD8FF', '#FF8CC6', '#7FF0B8', '#C8EEF0', '#D8F7EE', '#B8D8F0', '#D6E2F0', '#F1FCFC', '#E6F6F8'),
+    dark: { bg: '#05080F', card: '#0D1220', card2: '#151B2E', card3: '#1F2740', muted: '#9AA8C4', line: 'rgb(31 242 217 / 0.12)', lineStrong: 'rgb(255 61 158 / 0.28)' },
+    light: { bg: '#F1FCFC', card: '#ffffff', card2: '#E0F4F5', card3: '#C8EEF0', accent: '#B0127A', text: '#0A1420', muted: '#4F6070' },
+  },
   // Still themes
   {
     id: 'evra', name: 'Evra',
@@ -226,12 +247,62 @@ export const PALETTES = [
     light: { bg: '#F1F3FC', card: '#ffffff', card2: '#E4E8F7', card3: '#C9D2F2', accent: '#3349A8', text: '#0B1230', muted: '#525C80' },
   },
   {
+    id: 'inkwash', name: 'Mürekkep',
+    p: pastels('#C9C2B6', '#B8C4C8', '#D9A89F', '#B8C2AE', '#E2DCCF', '#EAE6DC', '#CFC8BB', '#DDD7CB', '#F7F3EA', '#EFEADF'),
+    dark: { bg: '#12110F', card: '#1C1A17', card2: '#26231F', card3: '#332F29', muted: '#A9A297' },
+    light: { bg: '#F2ECDE', card: '#FBF8F0', card2: '#E9E1CF', card3: '#DCD2BC', accent: '#B02E22', text: '#1A1714', muted: '#6B645A' },
+  },
+  {
+    id: 'riso', name: 'Risograf',
+    p: pastels('#6FB4E6', '#FF8CCB', '#A8A0E6', '#8FD6B0', '#F6D9E8', '#FFF4B8', '#B8D6EE', '#E8DCEE', '#FBF7EE', '#F4EEE2'),
+    dark: { bg: '#101525', card: '#18203A', card2: '#212B4A', card3: '#2C385C', muted: '#A6AECB' },
+    light: { bg: '#F4EEE2', card: '#FFFCF6', card2: '#ECE3D2', card3: '#E0D4BC', accent: '#0078BF', text: '#1B2340', muted: '#5F6580' },
+  },
+  {
+    id: 'blueprint', name: 'Mavi baskı',
+    p: pastels('#8FB3E6', '#A9D2F2', '#B4BEEA', '#9FD3C8', '#C9D9EF', '#DCEBF3', '#B3C8E8', '#CCD8EC', '#EEF4FB', '#E3ECF7'),
+    dark: { bg: '#0D1A36', card: '#18336B', card2: '#1F3F80', card3: '#2A58A6', muted: '#B9CBE6', line: 'rgb(231 240 249 / 0.16)', lineStrong: 'rgb(231 240 249 / 0.32)' },
+    light: { bg: '#E7F0F9', card: '#ffffff', card2: '#D6E4F3', card3: '#BBD0EA', accent: '#18336B', text: '#0D1A36', muted: '#4B6185' },
+  },
+  {
+    id: 'chalkboard', name: 'Kara tahta',
+    p: pastels('#F2B36A', '#F2E38A', '#A9D6C0', '#9CCFA8', '#DDE6D6', '#EEF2E6', '#C7D8C8', '#DCE4D8', '#F4F6EF', '#EBEFE5'),
+    dark: { bg: '#16241D', card: '#1E3128', card2: '#263D32', card3: '#304A3D', muted: '#B4C4B8', line: 'rgb(240 240 230 / 0.12)', lineStrong: 'rgb(240 240 230 / 0.26)' },
+    light: { bg: '#EEF0E8', card: '#FBFCF8', card2: '#E1E6DA', card3: '#CDD6C6', accent: '#2E5A44', text: '#15221B', muted: '#56685C' },
+  },
+  {
+    id: 'stainedglass', name: 'Vitray',
+    p: pastels('#6F8CFF', '#E0566B', '#B98CFF', '#5FC98A', '#F2C14E', '#D6E8D8', '#A9B6F0', '#CCD2EE', '#F2F0F8', '#E8E6F4'),
+    dark: { bg: '#070D24', card: '#0E1838', card2: '#15224D', card3: '#1F2F63', muted: '#A3AED6' },
+    light: { bg: '#F2F0F8', card: '#ffffff', card2: '#E4E2F2', card3: '#CFCBE8', accent: '#2A3FA8', text: '#0E1230', muted: '#565A80' },
+  },
+  {
     id: 'contrast', name: 'Yüksek kontrast',
     p: pastels('#A9BDF0', '#9EDCFF', '#C3D2F5', '#A8DDA8', '#DCE4F7', '#E4F0DC', '#C6D6EE', '#DCE5EF', '#FFFFFF', '#F2F6F8'),
     dark: { bg: '#000000', card: '#0B0B10', card2: '#17171F', card3: '#262632', muted: '#BEC2D6', line: 'rgb(255 255 255 / 0.18)', lineStrong: 'rgb(255 255 255 / 0.32)' },
     light: { bg: '#FFFFFF', card: '#FFFFFF', card2: '#EEF0F6', card3: '#D9DEEC', accent: '#233C94', text: '#05091A', muted: '#3E4563', line: 'rgb(0 0 0 / 0.22)', lineStrong: 'rgb(0 0 0 / 0.38)' },
   },
 ];
+
+// Themes that differ mostly in colour are one family: the Customize panel shows one card per family and
+// its variants as colour dots under it. Every palette is in exactly one family.
+export const FAMILIES = [
+  { id: 'night', name: 'Gece gökyüzü', ids: ['night', 'northern', 'connected', 'moonlight'] },
+  { id: 'gold', name: 'Altın', ids: ['showcase', 'deco'] },
+  { id: 'warm', name: 'Sıcak ışıklar', ids: ['ember', 'fireplace'] },
+  { id: 'fireflies', name: 'Ateş böcekleri', ids: ['fireflies', 'amber'] },
+  { id: 'sea', name: 'Deniz', ids: ['deepsea', 'ukiyoe'] },
+  { id: 'space', name: 'Uzay', ids: ['flow', 'cosmos', 'galaxy'] },
+  { id: 'neon', name: 'Neon', ids: ['retro', 'neon'] },
+  { id: 'istanbul', name: 'İstanbul', ids: ['bosphorus', 'kizkulesi'] },
+  { id: 'winter', name: 'Kış', ids: ['winter'] },
+  { id: 'plain', name: 'Sade renkler', ids: ['evra', 'ocean', 'forest', 'sunset', 'lavender', 'sakura', 'sand', 'mint', 'graphite', 'midnight'] },
+  { id: 'art', name: 'Sanat atölyesi', ids: ['inkwash', 'riso', 'blueprint', 'chalkboard', 'stainedglass'] },
+  { id: 'contrast', name: 'Yüksek kontrast', ids: ['contrast'] },
+];
+export const familyOf = (paletteId) => FAMILIES.find((f) => f.ids.includes(paletteId)) || FAMILIES.find((f) => f.id === 'plain');
+// The colour a variant's dot shows: its button colour, else its accent.
+export const variantColour = (p) => p.btn || p.light.accent;
 
 // Accent colours offered on top of any theme ('' = the theme's own).
 export const ACCENTS = ['#9AAFDD', '#7FCBD6', '#9CCB9A', '#E9BE7C', '#F2A48A', '#E8A5B8', '#B9A6E8', '#B8BEC9'];
@@ -240,8 +311,14 @@ export const ACCENTS = ['#9AAFDD', '#7FCBD6', '#9CCB9A', '#E9BE7C', '#F2A48A', '
 export const BUTTON_COLOURS = [
   ['var(--p-sky)', 'Blue'], ['var(--p-splash)', 'Sky'], ['var(--p-seawash)', 'Green'], ['var(--p-mint)', 'Mint'],
   ['var(--p-denim)', 'Lilac'], ['#E9BE7C', 'Amber'], ['#F2A48A', 'Coral'], ['#F27D89', 'Red'], ['#B9A6E8', 'Violet'],
+  ['#5FD3C4', 'Teal'], ['#F49BC1', 'Pink'], ['#D4AF37', 'Gold'], ['#9BE36B', 'Lime'], ['#B8BEC9', 'Grey'],
 ];
 // Icons a quick action button can show.
-export const BUTTON_ICONS = ['tv', 'film', 'flame', 'heater', 'sun', 'moon', 'bulb', 'power', 'music', 'party', 'gamepad', 'dinner', 'bed', 'sunrise', 'leaf', 'lock', 'sparkle', 'home'];
+export const BUTTON_ICONS = ['tv', 'film', 'flame', 'heater', 'sun', 'moon', 'bulb', 'power', 'music', 'party', 'gamepad', 'dinner', 'bed', 'sunrise', 'leaf', 'lock', 'sparkle', 'home',
+  'fan', 'air', 'curtain', 'blind', 'door', 'shield', 'bell', 'camera', 'speaker', 'vacuum', 'kettle', 'paw', 'plug', 'clock', 'snow', 'rain', 'thermometer', 'droplet'];
 
 export const paletteById = (id) => PALETTES.find((p) => p.id === id) || PALETTES.find((p) => p.id === 'evra');
+
+// Self-check: each palette in exactly one family, and every family id names a palette.
+for (const p of PALETTES) console.assert(FAMILIES.filter((f) => f.ids.includes(p.id)).length === 1, `theme family: ${p.id}`);
+for (const f of FAMILIES) for (const id of f.ids) console.assert(PALETTES.some((p) => p.id === id), `theme family ${f.id}: ${id}`);

@@ -407,7 +407,8 @@ export function createLiveBackend(hassUrl) {
     callService(domain, service, data = {}, target, timeout) {
       const msg = { type: 'call_service', domain, service, service_data: data };
       if (target) msg.target = target;
-      return timeout ? send(msg, timeout) : send(msg);
+      // 30 s by default: Zigbee/Z-Wave devices on a busy mesh can take longer than the 15 s other messages get.
+      return send(msg, timeout || 30000);
     },
     async fetchHistory(ids, startIso, endIso) {
       const res = await send({

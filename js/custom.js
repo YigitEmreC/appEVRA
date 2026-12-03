@@ -37,10 +37,12 @@ export const DEFAULTS = {
   sectionTitles: true,        // "Rooms", "Quick actions" and room headings
   // Buttons
   btnShape: 'rounded',        // pill | rounded | square
-  btnStyle: 'filled',         // filled | soft | outline   (main buttons)
+  btnStyle: 'filled',         // filled | soft | outline | gradient | glass   (main buttons)
   btnSize: 'normal',          // small | normal | large
-  quickLookStyle: 'card',     // card | tinted | outline | solid   (quick action buttons)
-  iconStyle: 'bubble',        // bubble | circle | plain
+  quickLookStyle: 'card',     // card | tinted | outline | solid | gradient | glass   (quick action buttons)
+  iconStyle: 'bubble',        // bubble | circle | square | outline | plain
+  quickLayout: 'row',         // row (icon beside the name) | stack (icon on top)
+  btnFont: 'normal',          // normal | bold | caps
   depth: 'soft',              // flat | soft | raised | glow
   press: 'subtle',            // none | subtle | bouncy
   quickLook: {},              // quick action id -> { tone, icon, name }
@@ -55,7 +57,7 @@ export const DEFAULTS = {
 };
 
 // Everything under "layout", for "Reset layout".
-export const BUTTON_KEYS = ['btnShape', 'btnStyle', 'btnSize', 'quickLookStyle', 'iconStyle', 'depth', 'press', 'quickLook', 'quickStyle'];
+export const BUTTON_KEYS = ['btnShape', 'btnStyle', 'btnSize', 'quickLookStyle', 'iconStyle', 'quickLayout', 'btnFont', 'depth', 'press', 'quickLook', 'quickStyle'];
 export const LAYOUT_KEYS = ['sections', 'indicators', 'quick', 'rooms', 'scenes', 'nav', 'header', 'tiles',
   'columns', 'tileStyle', 'groupRooms', 'quickStyle', 'navLabels', 'phoneTabs', 'pageWidth', 'sectionTitles'];
 
@@ -208,8 +210,8 @@ const SKY_OPACITY = { subtle: 0.45, normal: 0.75, strong: 1 };
 const PASTEL_VARS = { sky: '--p-sky', splash: '--p-splash', denim: '--p-denim', seawash: '--p-seawash', stlouis: '--p-stlouis', mint: '--p-mint', gentle: '--p-gentle', stlouis2: '--p-stlouis-2', alpine: '--p-alpine', arctic: '--p-arctic' };
 const SURFACE_VARS = { bg: '--bg', card: '--card', card2: '--card-2', card3: '--card-3', muted: '--muted', text: '--text', accent: '--accent', line: '--line', lineStrong: '--line-strong' };
 const ROOT_CLASSES = ['no-glow', 'quick-compact', 'tiles-compact', 'nav-icons-only', 'phone-all-tabs', 'page-full', 'no-section-titles',
-  'btn-pill', 'btn-square', 'btn-soft', 'btn-outline', 'btn-small', 'btn-large', 'qb-tinted', 'qb-outline', 'qb-solid',
-  'qi-circle', 'qi-plain', 'depth-flat', 'depth-raised', 'depth-glow', 'press-none', 'press-bouncy'];
+  'btn-pill', 'btn-square', 'btn-soft', 'btn-outline', 'btn-gradient', 'btn-glass', 'btn-small', 'btn-large', 'qb-tinted', 'qb-outline', 'qb-solid',
+  'qb-gradient', 'qb-glass', 'qi-circle', 'qi-square', 'qi-outline', 'qi-plain', 'quick-stack', 'btnf-bold', 'btnf-caps', 'depth-flat', 'depth-raised', 'depth-glow', 'press-none', 'press-bouncy'];
 
 function luminance(hex) {
   const m = /^#?([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(hex || '');
@@ -296,6 +298,8 @@ export function applyLook(dark) {
     [`btn-${c.btnSize}`]: c.btnSize !== 'normal',
     [`qb-${c.quickLookStyle}`]: c.quickLookStyle !== 'card',
     [`qi-${c.iconStyle}`]: c.iconStyle !== 'bubble',
+    'quick-stack': c.quickLayout === 'stack',
+    [`btnf-${c.btnFont}`]: c.btnFont !== 'normal',
     [`depth-${c.depth}`]: c.depth !== 'soft',
     [`press-${c.press}`]: c.press !== 'subtle',
   };

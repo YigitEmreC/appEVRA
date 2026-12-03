@@ -11,7 +11,7 @@ import { SCENES } from '../scenes.js';
 import { h, loadSettings, setPrefs, effectiveTheme, toast } from '../util.js';
 import { icon } from '../icons.js';
 import { toggle } from '../components.js';
-import { PALETTES, ACCENTS, EFFECTS, BUTTON_COLOURS, BUTTON_ICONS, paletteById } from '../themes.js';
+import { FAMILIES, ACCENTS, EFFECTS, BUTTON_COLOURS, BUTTON_ICONS, paletteById, familyOf, variantColour } from '../themes.js';
 import { getCustom, setCustom, replaceCustom, resetCustom, skyFor, withFlag, LAYOUT_KEYS, BUTTON_KEYS, SECTIONS, INDICATORS, HEADER_ITEMS } from '../custom.js';
 
 let current = null;
@@ -122,20 +122,6 @@ function themeTab() {
   const { theme } = loadSettings();
   const dark = effectiveTheme() === 'dark';
 
-  const card = (p) => {
-    const m = dark ? p.dark : p.light;
-    const active = c.palette === p.id;
-    return h('button', {
-      type: 'button', class: `cz-palette${active ? ' active' : ''}`, 'aria-pressed': String(active),
-      onclick: () => setCustom({ palette: p.id, background: 'auto', effects: [] }), // a theme always brings its own effects
-    },
-    h('span', { class: `cz-preview${p.motion ? ' moving' : ''}`, style: p.motion ? { background: m.bg, '--m1': p.m[0], '--m2': p.m[1], '--m3': p.m[2] } : { background: m.bg } },
-      p.motion ? h('i', { class: 'cz-preview-glow' }) : null,
-      h('span', { class: 'cz-preview-card', style: { background: m.card } },
-        [p.p.sky, p.p.splash, p.p.seawash, p.p.denim].map((col) => h('i', { style: { background: col } })))),
-    h('span', { class: 'cz-palette-name' }, active ? icon('check', 14) : null, p.name));
-  };
-
   const own = paletteById(c.palette).p.sky;
   const picker = h('input', { type: 'color', value: c.accent || own, 'aria-label': 'İstediğiniz vurgu rengini seçin' });
   picker.addEventListener('change', () => setCustom({ accent: picker.value.toUpperCase() }, { rerender: false }));
@@ -171,8 +157,8 @@ function themeTab() {
 
   return [
     group('Açık ya da koyu', null, choice('Açık ya da koyu', [['light', 'Açık', 'sun'], ['dark', 'Koyu', 'moon'], ['auto', 'Otomatik', 'auto']], theme, (v) => setPrefs({ theme: v }))),
-    group('Hareketli temalar', 'Efektler her şeyin arkasında yavaşça süzülür, Evra web sitesindeki gibi. Gece gökyüzü sitenin kendisi.', h('div', { class: 'cz-palettes' }, PALETTES.filter((p) => p.motion).map(card))),
-    group('Sabit temalar', 'Her temanın açık ve koyu hali var. Alarmlar kırmızı, ısıtma kehribar renginde kalır.', h('div', { class: 'cz-palettes' }, PALETTES.filter((p) => !p.motion).map(card))),
+    group('Hareketli temalar', 'Efektler her şeyin arkasında yavaşça süzülür, Evra web sitesindeki gibi. Kartın altındaki noktalar aynı temanın başka renkleri.', h('div', { class: 'cz-palettes' }, themeCards(c, dark, true))),
+    group('Sabit temalar', 'Her temanın açık ve koyu hali var. Alarmlar kırmızı, ısıtma kehribar renginde kalır.', h('div', { class: 'cz-palettes' }, themeCards(c, dark, false))),
     group('Arka plan efektleri', 'Kullandığınız temaya efekt ekleyin ya da çıkarın. Bir tema seçmek kendi efektlerini geri getirir.', effects,
       ...pick('Yoğunluk', 'skyStrength', [['subtle', 'Hafif'], ['normal', 'Normal'], ['strong', 'Güçlü']]),
       ...pick('Hareket', 'skyMotion', [['still', 'Durgun'], ['calm', 'Sakin'], ['normal', 'Canlı']], 'Durgun, resmi korur ama hareketini durdurur.')),
@@ -185,6 +171,37 @@ function themeTab() {
     h('div', { class: 'btn-row cz-foot' },
       h('button', { class: 'btn ghost', type: 'button', onclick: () => resetCustom(['palette', 'accent', 'background', 'effects', 'skyStrength', 'skyMotion', 'corners', 'density', 'size', 'glow']) }, icon('refresh', 16), 'Temayı sıfırla')),
   ];
+}
+
+/**
+ * One card per theme family (themes.js FAMILIES), with the family's colour variants as dots under it.
+ * moving: true = families of moving themes, false = still ones, undefined = all. Also used by Settings.
+ */
+export function themeCards(c, dark, moving) {
+  const pick = (id) => setCustom({ palette: id, background: 'auto', effects: [] }); // a theme always brings its own effects
+  const activeFam = familyOf(c.palette);
+  return FAMILIES.filter((f) => moving === undefined || !!paletteById(f.ids[0]).motion === moving).map((f) => {
+    const on = f === activeFam;
+    const p = paletteById(on ? c.palette : f.ids[0]);
+    const m = dark ? p.dark : p.light;
+    const variants = f.ids.length > 1 ? h('span', { class: 'cz-variants', role: 'radiogroup', 'aria-label': `${f.name} renkleri` }, f.ids.map((id) => {
+      const v = paletteById(id);
+      const sel = c.palette === id;
+      return h('button', {
+        type: 'button', role: 'radio', 'aria-checked': String(sel), class: `cz-variant${sel ? ' active' : ''}`,
+        title: v.name, 'aria-label': v.name, style: { '--sw': variantColour(v), '--sw2': (dark ? v.dark : v.light).bg }, onclick: () => pick(id),
+      });
+    })) : null;
+    return h('div', { class: `cz-family${on ? ' active' : ''}` },
+      h('button', { type: 'button', class: `cz-palette${on ? ' active' : ''}`, 'aria-pressed': String(on), onclick: () => pick(on ? c.palette : f.ids[0]) },
+        h('span', { class: `cz-preview${p.motion ? ' moving' : ''}`, style: p.motion ? { background: m.bg, '--m1': p.m[0], '--m2': p.m[1], '--m3': p.m[2] } : { background: m.bg } },
+          p.motion ? h('i', { class: 'cz-preview-glow' }) : null,
+          h('span', { class: 'cz-preview-card', style: { background: m.card } },
+            [p.p.sky, p.p.splash, p.p.seawash, p.p.denim].map((col) => h('i', { style: { background: col } })))),
+        h('span', { class: 'cz-palette-name' }, on ? icon('check', 14) : null, f.name),
+        f.ids.length > 1 && p.name !== f.name ? h('small', { class: 'cz-variant-name' }, p.name) : null),
+      variants);
+  });
 }
 
 // ---- buttons --------------------------------------------------------------------
@@ -202,13 +219,15 @@ function buttonsTab() {
     group('Önizleme', null, preview),
     group('Tüm düğmeler', null,
       ...pick('Biçim', 'btnShape', [['pill', 'Hap'], ['rounded', 'Yuvarlak'], ['square', 'Köşeli']], 'Düğmeler, etiketler, anahtarlar ve hızlı işlemler.'),
-      ...pick('Ana düğmeler', 'btnStyle', [['filled', 'Dolu'], ['soft', 'Yumuşak'], ['outline', 'Çerçeveli']]),
+      ...pick('Ana düğmeler', 'btnStyle', [['filled', 'Dolu'], ['soft', 'Yumuşak'], ['outline', 'Çerçeveli'], ['gradient', 'Degrade'], ['glass', 'Cam']]),
+      ...pick('Yazı biçimi', 'btnFont', [['normal', 'Normal'], ['bold', 'Kalın'], ['caps', 'BÜYÜK HARF']]),
       ...pick('Boyut', 'btnSize', [['small', 'Küçük'], ['normal', 'Normal'], ['large', 'Büyük']], 'Büyük olanlara duvar ekranında dokunmak daha kolaydır.'),
       ...pick('Derinlik', 'depth', [['flat', 'Düz'], ['soft', 'Yumuşak'], ['raised', 'Kabarık'], ['glow', 'Parlayan']]),
       ...pick('Basınca', 'press', [['none', 'Durgun'], ['subtle', 'Hafif'], ['bouncy', 'Zıplayan']])),
     group('Hızlı işlem düğmeleri', null,
-      ...pick('Görünüm', 'quickLookStyle', [['card', 'Kart'], ['tinted', 'Renkli'], ['outline', 'Çerçeveli'], ['solid', 'Dolgun']]),
-      ...pick('Simgeler', 'iconStyle', [['bubble', 'Balon'], ['circle', 'Daire'], ['plain', 'Sade']]),
+      ...pick('Görünüm', 'quickLookStyle', [['card', 'Kart'], ['tinted', 'Renkli'], ['outline', 'Çerçeveli'], ['solid', 'Dolgun'], ['gradient', 'Degrade'], ['glass', 'Cam']]),
+      ...pick('Simgeler', 'iconStyle', [['bubble', 'Balon'], ['circle', 'Daire'], ['square', 'Kare'], ['outline', 'Halka'], ['plain', 'Sade']]),
+      ...pick('Düzen', 'quickLayout', [['row', 'Simge yanda'], ['stack', 'Simge üstte']]),
       ...pick('Yazı', 'quickStyle', [['full', 'Açıklamalı'], ['compact', 'Yalnızca ad']])),
     group('Her hızlı işlem', 'Her düğmeye kendi adını, rengini ve simgesini verin. Sıralama ve gizleme ekranda yapılır.',
       HOME.quickActions.map((a) => quickEditor(a, c.quickLook[a.id] || {}))),

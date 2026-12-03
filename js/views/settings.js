@@ -1,8 +1,7 @@
 import { HOME } from '../config.js';
 import { store } from '../store.js';
 import { h, num, numVal, isAvailable, loadSettings, saveSettings, setPrefs, toast, effectiveTheme, homeSource, liteWanted } from '../util.js';
-import { getCustom, setCustom } from '../custom.js';
-import { PALETTES } from '../themes.js';
+import { getCustom } from '../custom.js';
 import { icon } from '../icons.js';
 import { card, toggle } from '../components.js';
 import { signOut } from '../backends/live.js';
@@ -17,6 +16,7 @@ import { accountsUrl, useAccountsServer, WEBSITE_ACCOUNTS, LOCAL_ACCOUNTS, membe
 import { presenceCard } from '../presence.js';
 import { adblockCard } from './adblock.js';
 import { canKeepAwake } from '../screen.js';
+import { themeCards } from './customize.js';
 
 export function renderSettings(root, cleanup, { reconnect, query }) {
   const settings = loadSettings();
@@ -270,18 +270,7 @@ function lookCard() {
   const c = getCustom();
   const dark = effectiveTheme() === 'dark';
   const open = (tab) => window.dispatchEvent(new CustomEvent('evra-customize', { detail: { tab } }));
-  const themes = h('div', { class: 'look-themes', role: 'radiogroup', 'aria-label': 'Tema' }, PALETTES.map((p) => {
-    const m = dark ? p.dark : p.light;
-    const active = c.palette === p.id;
-    return h('button', {
-      type: 'button', role: 'radio', 'aria-checked': String(active), class: `cz-palette${active ? ' active' : ''}`,
-      onclick: () => setCustom({ palette: p.id, background: 'auto', effects: [] }), // a theme always brings its own effects
-    },
-    h('span', { class: `cz-preview${p.motion ? ' moving' : ''}`, style: p.motion ? { background: m.bg, '--m1': p.m[0], '--m2': p.m[1], '--m3': p.m[2] } : { background: m.bg } },
-      p.motion ? h('i', { class: 'cz-preview-glow' }) : null,
-      h('span', { class: 'cz-preview-card', style: { background: m.card } }, [p.p.sky, p.p.splash, p.p.seawash].map((col) => h('i', { style: { background: col } })))),
-    h('span', { class: 'cz-palette-name' }, active ? icon('check', 14) : null, p.name));
-  }));
+  const themes = h('div', { class: 'look-themes', role: 'group', 'aria-label': 'Tema' }, themeCards(c, dark));
   return card({ title: 'Tema ve yerleşim', iconName: 'sparkle' },
     h('p', { class: 'muted small' }, 'Kullanmak için bir temaya dokunun. Hareketli temaların arkasında Evra web sitesindeki gibi efektler var. Sağ üstteki palet düğmesi bunların hepsini her ekrandan açar.'),
     themes,

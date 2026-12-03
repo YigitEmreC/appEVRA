@@ -233,7 +233,7 @@ function plugCard({ device, ids, cleanup, title, iconName }) {
     watts.replaceChildren(...[w && isAvailable(w) ? num(w) : (on ? 'Açık' : 'Kapalı'), w ? h('small', null, ' W') : null].filter(Boolean));
     const kwh = numVal(t);
     today.textContent = kwh != null ? `bugün ${dec(kwh, 3)} kWh · ≈ ${dec(kwh * loadSettings().pricePerKwh, 2)} ₺` : '';
-    c.setState(!isAvailable(s) ? 'Ulaşılamıyor' : on ? 'Açık' : 'Kapalı', on);
+    c.setState(!isAvailable(s) ? 'Ulaşılamıyor' : !on ? 'Kapalı' : w && isAvailable(w) ? `Açık · ${num(w, 0)} W` : 'Açık', on);
     if (rows && w && isAvailable(w)) {
       const lastRow = rows[rows.length - 1];
       if (!lastRow || lastRow[1] !== w.state) { rows.push([new Date().toISOString(), w.state]); draw(); }

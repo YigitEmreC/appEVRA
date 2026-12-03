@@ -76,21 +76,49 @@ const sleepy = (devId) => (store.devices.get(devId)?.identifiers || []).some((i)
 const NO_ANSWER = /did not respond|yanıt vermedi|timed? ?out|delivery/i;
 const waiting = new Map(); // entity id -> stop retrying
 
-// Sends the setting again each time the device wakes (a new reading arrives) and every 2 minutes,
-// for up to an hour.
-function retryWhenAwake(id, devId, call, back) {
+// The same wait kept in Home Assistant, so it holds after the app is closed: a one-shot automation
+// sends the setting when the sensor next reports, then switches itself off. Switched-off ones are
+// deleted the next time the app connects (tidyWakeAutomations; Home Assistant can't delete itself).
+const wakeId = (id) => `evra_wake_${id.replace(/\W/g, '_')}`;
+function saveWake(id, devId, dom, service, data) {
+  const watch = deviceEntities(devId).map((e) => e.entity_id).filter((e) => e !== id && store.get(e));
+  if (!watch.length) return Promise.resolve();
+  return store.backend.saveAutomation(wakeId(id), {
+    alias: `Evra: uyuyan sensöre ayar (${store.get(id)?.attributes?.friendly_name || id})`,
+    description: 'Evra uygulaması ekledi: sensör uyanınca ayarı gönderir ve kendini kapatır.',
+    mode: 'single', max_exceeded: 'silent',
+    triggers: [{ trigger: 'state', entity_id: watch }],
+    conditions: [],
+    actions: [
+      { action: `${dom}.${service}`, target: { entity_id: id }, data },
+      { action: 'automation.turn_off', target: { entity_id: '{{ this.entity_id }}' } },
+    ],
+  });
+}
+const dropWake = (id) => store.backend?.deleteAutomation?.(wakeId(id)).catch(() => {});
+export async function tidyWakeAutomations() {
+  for (const a of store.all('automation')) {
+    const cid = a.attributes?.id;
+    if (a.state === 'off' && cid?.startsWith('evra_wake_')) await store.backend.deleteAutomation(cid).catch(() => {});
+  }
+}
+
+// While the app is open it also tries itself: each time the device wakes (a new reading arrives) and
+// every 2 minutes, for up to an hour; after that the automation above keeps waiting.
+function retryWhenAwake(id, devId, call, back, kept) {
   waiting.get(id)?.();
   let busy = false;
   const attempt = async () => {
     if (busy) return;
     busy = true;
-    try { await call(15000); stop(); toast('Ayar sensöre gönderildi'); } catch { busy = false; }
+    try { await call(15000); stop(); dropWake(id); toast('Ayar sensöre gönderildi'); } catch { busy = false; }
   };
   let first = true;
   const off = store.watch(deviceEntities(devId).map((e) => e.entity_id), () => { if (first) first = false; else attempt(); });
   const tick = setInterval(attempt, 120000);
   const giveUp = setTimeout(() => {
     stop();
+    if (kept) return;
     back?.(store.get(id));
     toast('Sensör bir saattir ayarı almadı. Düğmesine bir kez basıp hemen ardından yeniden deneyin.', 'error');
   }, 3600e3);
@@ -106,10 +134,12 @@ export async function setting(id, dom, service, data, back) {
   try {
     waiting.get(id)?.(); // a newer choice replaces one still waiting for the device to wake
     await call(60000);
+    if (store.all('automation').some((a) => a.attributes?.id === wakeId(id))) dropWake(id); // an older wait is done
   } catch (e) {
     const devId = store.entities.get(id)?.device_id;
     if (NO_ANSWER.test(e.message) && sleepy(devId)) {
-      retryWhenAwake(id, devId, call, back);
+      const kept = await saveWake(id, devId, dom, service, data).then(() => true, () => false);
+      retryWhenAwake(id, devId, call, back, kept);
       toast('Sensör pille çalışıyor ve şu an uykuda; ayar uyandığında gönderilecek. Hemen olsun isterseniz sensörün düğmesine bir kez basın.');
       return 'queued';
     }

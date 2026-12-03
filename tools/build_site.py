@@ -12,35 +12,22 @@ What it does:
     nothing else, like the add-on (tools/build_addon.py);
   - writes the _headers file (Cloudflare serves it as headers) with the add-on's security headers, read from
     evra/rootfs/etc/nginx/, so both places send the same Content Security Policy;
-  - stamps sw.js's CACHE name with the commit (or the time), so every deployment
+  - stamps sw.js's CACHE name with a hash of the files, so every changed deployment
     is a new version for the service worker and for open screens (js/updates.js);
   - no evra-config.json: here Evra connects to the home in the signed-in member's
     Evra account (js/util.js placeDefaults).
 """
 import argparse
-import os
 import re
 import shutil
-import subprocess
 import sys
-import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from build_addon import APP, APP_DIRS, APP_FILES, copy_text_lf, copy_tree  # noqa: E402
+from build_addon import APP, APP_DIRS, APP_FILES, content_hash, copy_text_lf, copy_tree  # noqa: E402
 
 NGINX = APP / "evra" / "rootfs" / "etc" / "nginx"
-
-
-def version_stamp():
-    sha = os.environ.get("CF_PAGES_COMMIT_SHA") or os.environ.get("GITHUB_SHA")
-    if not sha:
-        try:
-            sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=APP, capture_output=True, text=True, check=True).stdout.strip()
-        except (OSError, subprocess.CalledProcessError):
-            sha = ""
-    return sha[:8] if sha else time.strftime("%Y%m%d%H%M%S")
 
 
 def headers_file():
@@ -68,7 +55,7 @@ def main():
     for name in APP_DIRS:
         copy_tree(APP / name, out / name)
 
-    stamp = version_stamp()
+    stamp = content_hash(out)
     sw = out / "sw.js"
     text, n = re.subn(r"const CACHE = '([^']+)';", lambda m: f"const CACHE = '{m.group(1)}-site-{stamp}';", sw.read_text(encoding="utf-8"), count=1)
     if n != 1:

@@ -22,6 +22,7 @@ import argparse
 import re
 import shutil
 import sys
+import hashlib
 from pathlib import Path
 
 APP = Path(__file__).resolve().parents[1]
@@ -37,6 +38,15 @@ def copy_text_lf(src: Path, dst: Path):
         dst.write_bytes(src.read_bytes().replace(b"\r\n", b"\n"))
     else:
         shutil.copy2(src, dst)
+
+
+def content_hash(root: Path) -> str:
+    """8 hex digits of the built app's files (sw.js aside), so the service worker's cache name changes
+    exactly when something it serves changes, without bumping it by hand."""
+    h = hashlib.sha256()
+    for f in sorted(p for p in root.rglob("*") if p.is_file() and p.name != "sw.js"):
+        h.update(f.relative_to(root).as_posix().encode() + b"\0" + f.read_bytes())
+    return h.hexdigest()[:8]
 
 
 def copy_tree(src: Path, dst: Path):
@@ -79,7 +89,7 @@ def main():
 
     sw = app_out / "sw.js"
     text = sw.read_text(encoding="utf-8")
-    stamped, n = re.subn(r"const CACHE = '([^']+)';", lambda mm: f"const CACHE = '{mm.group(1)}-addon-{version}';", text, count=1)
+    stamped, n = re.subn(r"const CACHE = '([^']+)';", lambda mm: f"const CACHE = '{mm.group(1)}-addon-{version}-{content_hash(app_out)}';", text, count=1)
     if n != 1:
         sys.exit("Couldn't find the CACHE line in sw.js")
     sw.write_text(stamped, encoding="utf-8", newline="\n")

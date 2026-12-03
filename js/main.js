@@ -21,6 +21,7 @@ import { renderScenes } from './views/scenes.js';
 import { renderSupport } from './views/support.js';
 import { renderNotifications } from './views/notifications.js';
 import { refreshAlerts } from './home-care.js';
+import { tidyWakeAutomations } from './device-settings.js';
 import { renderCameras, startCameraHousekeeping } from './views/cameras.js';
 import { openCustomizer } from './views/customize.js';
 import { getCustom, applyLook, ordered, isHidden, isEditing, setEditing, LOCKED_NAV, HEADER_ITEMS } from './custom.js';
@@ -187,11 +188,29 @@ function buildNav() {
     ...(locked(v) ? { title: 'Asistan Premium planla gelir. Planları görmek için dokunun.', 'aria-label': `${v.label} (kilitli: Premium planla gelir, planları açar)` } : {}),
   }, h('span', { class: 'nav-icon' }, v.id === 'chat' ? mascot(30, { locked: locked(v) }) : icon(v.icon, 22)),
   h('span', { class: 'nav-label' }, v.short || v.label))));
+  // Phones: the wide-screen tabs (mobile: false) sit behind "Daha fazla", so nothing is PC-only.
+  const extra = tabs.filter((v) => v.mobile === false);
+  moreSheet.replaceChildren(...extra.map((v) => h('a', { href: `#/${v.id}`, 'data-view': v.id, class: 'nav-sheet-item' },
+    h('span', { class: 'nav-icon' }, icon(v.icon, 22)), h('span', null, v.label))));
+  if (extra.length && !isEditing()) nav.append(moreBtn);
   arrangeable(nav, 'nav', { whole: true, locked: LOCKED_NAV, all: all.map((v) => v.id) });
   markActive();
 }
+const moreBtn = h('button', { class: 'nav-item nav-more', type: 'button', 'aria-haspopup': 'true', 'aria-expanded': 'false', 'aria-label': 'Diğer bölümler' },
+  h('span', { class: 'nav-icon' }, icon('menu', 22)), h('span', { class: 'nav-label' }, 'Diğer'));
+const moreSheet = h('div', { class: 'nav-sheet', role: 'menu', 'aria-label': 'Diğer bölümler', hidden: true });
+function showMore(open) {
+  moreSheet.hidden = !open;
+  moreBtn.setAttribute('aria-expanded', String(open));
+}
+moreBtn.addEventListener('click', (e) => { e.stopPropagation(); showMore(moreSheet.hidden); });
+document.addEventListener('click', (e) => { if (!moreSheet.hidden && !moreSheet.contains(e.target)) showMore(false); });
+moreSheet.addEventListener('click', (e) => { if (e.target.closest('a')) showMore(false); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !moreSheet.hidden) { showMore(false); moreBtn.focus(); } });
 function markActive() {
   for (const a of nav.querySelectorAll('.nav-item')) a.classList.toggle('active', a.dataset.view === currentView?.id);
+  for (const a of moreSheet.querySelectorAll('.nav-sheet-item')) a.classList.toggle('active', a.dataset.view === currentView?.id);
+  moreBtn.classList.toggle('active', !!moreSheet.querySelector('.active'));
 }
 
 // ---- sign in first ------------------------------------------------------------
@@ -200,7 +219,7 @@ function markActive() {
 // Home Assistant login before the Evra one. A kept sign-in still opens the app
 // offline (refreshMember keeps it unless the server says it ended).
 const appEl = document.getElementById('app');
-const shell = [h('header', { class: 'top' }, topLeft, topRight), nav, main];
+const shell = [h('header', { class: 'top' }, topLeft, topRight), nav, moreSheet, main];
 let started = false;
 let gateCleanup = [];
 let signedIn = !!member();
@@ -369,10 +388,16 @@ store.onStatus((s) => {
   if (pushChecked || s.state !== 'connected') return;
   pushChecked = true;
   refreshPush().catch(() => { /* not critical; Settings › Notifications shows the state */ });
-  // Once: smart alerts saved by older versions written again (reconnect skips cameras switched off).
-  if (s.mode === 'live') setTimeout(async () => {
-    try { if (localStorage.getItem('evra.alerts2') || !store.all('automation').length) return; } catch { return; }
-    await refreshAlerts().catch(() => {});
-    try { localStorage.setItem('evra.alerts2', '1'); } catch { /* next time again */ }
-  }, 10000);
+  if (s.mode === 'live') setTimeout(() => { alertsFollowDevices(); tidyWakeAutomations().catch(() => {}); }, 10000);
 });
+// Smart alerts list the devices they watch ("reconnect lost devices"…): when a device is added or
+// removed, they're written again. A list seen last time (localStorage) skips the rewrite.
+let alertsTimer = 0;
+async function alertsFollowDevices() {
+  if (store.backend?.mode !== 'live' || !store.all('automation').length) return;
+  const seen = [...store.devices.keys()].sort().join(',');
+  try { if (localStorage.getItem('evra.alertsDevices') === seen) return; } catch { return; }
+  await refreshAlerts().catch(() => {});
+  try { localStorage.setItem('evra.alertsDevices', seen); } catch { /* next time again */ }
+}
+store.onRegistry(() => { if (pushChecked) { clearTimeout(alertsTimer); alertsTimer = setTimeout(alertsFollowDevices, 20000); } });
