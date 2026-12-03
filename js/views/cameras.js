@@ -158,29 +158,110 @@ function emptyCard() {
 
 function liveCard(cam, cleanup) {
   const img = h('img', { class: 'cam-img', alt: `${cam.name} canlı görüntü` });
+  const video = h('video', { class: 'cam-img cam-video', autoplay: true, muted: true, playsinline: true, hidden: true });
+  video.muted = true;
+  video.addEventListener('playing', () => frame.classList.remove('loading'));
   const note = h('div', { class: 'cam-note', hidden: true });
   const stamp = h('span', { class: 'cam-stamp' });
-  const fullBtn = h('button', { type: 'button', class: 'cam-over-btn', title: 'Tam ekran', 'aria-label': 'Tam ekran' }, icon('expand', 18));
-  const frame = h('div', { class: 'cam-frame' }, img, note, stamp, fullBtn);
+  const fullBtn = h('button', { type: 'button', class: 'cam-glass cam-full-btn', title: 'Tam ekran', 'aria-label': 'Tam ekran' }, icon('expand', 18));
+  // HD or SD, when the camera gives both streams (kept on this device). HD looks better; SD is lighter.
+  const twoStreams = cam.record !== cam.view;
+  let quality = 'hd';
+  try { quality = localStorage.getItem('evra.camQuality') === 'sd' ? 'sd' : 'hd'; } catch { /* default */ }
+  const streamId = () => (twoStreams && quality === 'hd' ? cam.record : cam.view);
+  const qBtn = twoStreams ? h('button', { type: 'button', class: 'cam-glass cam-q', title: 'Görüntü kalitesi', 'aria-label': 'Görüntü kalitesi' }) : null;
+  const paintQ = () => { if (qBtn) qBtn.textContent = quality === 'hd' ? 'HD' : 'SD'; };
+  paintQ();
+  qBtn?.addEventListener('click', () => {
+    quality = quality === 'hd' ? 'sd' : 'hd';
+    try { localStorage.setItem('evra.camQuality', quality); } catch { /* not kept */ }
+    paintQ(); mode = 'webrtc'; start();
+  });
+  const liveBadge = h('span', { class: 'cam-live-badge' }, h('span', { class: 'cam-live-dot' }), 'CANLI');
+  const recBadge = h('span', { class: 'cam-rec-badge', hidden: true });
+  const top = h('div', { class: 'cam-bar cam-bar-top' }, liveBadge, recBadge, h('span', { class: 'cam-bar-name' }, cam.area || cam.name), qBtn);
+  const bottom = h('div', { class: 'cam-bar cam-bar-bottom' }, stamp, fullBtn);
+  const frame = h('div', { class: 'cam-frame loading', tabindex: '0', 'aria-label': `${cam.name} canlı görüntü. Ok tuşlarıyla döndürülür.` }, video, img, note, top, bottom);
+  img.addEventListener('load', () => frame.classList.remove('loading'));
   fullBtn.addEventListener('click', () => {
     if (document.fullscreenElement) { document.exitFullscreen?.(); return; }
     if (frame.requestFullscreen) frame.requestFullscreen().catch(() => frame.classList.toggle('cam-full'));
     else frame.classList.toggle('cam-full'); // iPhone: no element full screen
   });
 
-  // The live picture: Home Assistant's MJPEG stream in an <img> (works in every browser, no player).
-  // If the stream fails it falls back to a still picture every 2 seconds. It stops while the app is in
-  // the background, so the Pi doesn't keep converting video nobody watches.
-  let mode = 'stream';
+  // The live picture. First choice: WebRTC through Home Assistant's built-in go2rtc (2024.11+): the
+  // camera's own video, smooth and sharp, nothing converted on the Pi, and it shares the camera's one
+  // connection with recording (two separate connections made the C210 send broken, green frames).
+  // If WebRTC can't connect (older Home Assistant, or a network that blocks it), Home Assistant's MJPEG
+  // stream in an <img>; if that fails too, a still picture every 2 seconds. Everything stops while the
+  // app is in the background, so the Pi doesn't work for nobody.
+  let mode = 'webrtc';
   let still = null;
   let retry = null;
+  let run = 0;
+  let pc = null;
+  let sub = null;
+  let rtcTimer = null;
   const url = (path) => {
-    const tok = store.get(cam.view)?.attributes?.access_token;
-    return tok ? `${store.backend.hassUrl}/api/${path}/${cam.view}?token=${tok}` : null;
+    const id = streamId();
+    const tok = store.get(id)?.attributes?.access_token;
+    return tok ? `${store.backend.hassUrl}/api/${path}/${id}?token=${tok}` : null;
   };
-  const stop = () => { clearInterval(still); still = null; clearTimeout(retry); img.removeAttribute('src'); };
-  const start = () => {
+  const stopRtc = () => {
+    clearTimeout(rtcTimer);
+    sub?.close(); sub = null;
+    if (pc) { try { pc.close(); } catch { /* closed */ } pc = null; }
+    video.srcObject = null;
+    video.hidden = true;
+  };
+  const stop = () => { run++; stopRtc(); clearInterval(still); still = null; clearTimeout(retry); img.removeAttribute('src'); };
+  const asInit = (c) => (typeof c === 'string' ? { candidate: c, sdpMLineIndex: 0 } : c);
+  async function startRtc(id) {
+    const b = store.backend;
+    if (!window.RTCPeerConnection || !b.webrtcOffer) throw new Error('no webrtc');
+    const caps = await b.cameraCapabilities(id).catch(() => null);
+    if (!caps?.frontend_stream_types?.includes('web_rtc')) throw new Error('no webrtc');
+    const cfg = await b.webrtcConfig(id).catch(() => null);
+    const conn = new RTCPeerConnection(cfg?.configuration || {});
+    pc = conn;
+    if (cfg?.dataChannel) conn.createDataChannel(cfg.dataChannel);
+    conn.addTransceiver('video', { direction: 'recvonly' });
+    conn.addTransceiver('audio', { direction: 'recvonly' });
+    const stream = new MediaStream();
+    conn.ontrack = (e) => { stream.addTrack(e.track); video.srcObject = stream; };
+    let session = null;
+    const early = [];
+    conn.onicecandidate = (e) => {
+      if (!e.candidate) return;
+      const c = { candidate: e.candidate.candidate, sdpMid: e.candidate.sdpMid, sdpMLineIndex: e.candidate.sdpMLineIndex };
+      if (session) b.webrtcCandidate(id, session, c).catch(() => {}); else early.push(c);
+    };
+    const offer = await conn.createOffer();
+    await conn.setLocalDescription(offer);
+    await new Promise((resolve, reject) => {
+      let done = false;
+      const fail = (m) => { if (!done) { done = true; reject(new Error(m)); } else if (pc === conn) { mode = 'stream'; start(); } };
+      sub = b.webrtcOffer(id, offer.sdp, (ev) => {
+        if (pc !== conn || !ev) return;
+        if (ev.type === 'session') {
+          session = ev.session_id;
+          for (const c of early.splice(0)) b.webrtcCandidate(id, session, c).catch(() => {});
+        } else if (ev.type === 'answer') {
+          conn.setRemoteDescription({ type: 'answer', sdp: ev.answer }).catch((e) => fail(e.message));
+        } else if (ev.type === 'candidate' && ev.candidate) {
+          conn.addIceCandidate(asInit(ev.candidate)).catch(() => {});
+        } else if (ev.type === 'error') fail(ev.message || 'webrtc');
+      });
+      sub.ready.catch((e) => fail(e.message));
+      // Lost later (Wi-Fi, the Pi restarting): carry on with MJPEG.
+      conn.onconnectionstatechange = () => { if (['failed', 'closed'].includes(conn.connectionState)) fail('bağlantı'); };
+      video.onplaying = () => { if (!done) { done = true; clearTimeout(rtcTimer); resolve(); } };
+      rtcTimer = setTimeout(() => fail('zaman aşımı'), 12000);
+    });
+  }
+  const start = async () => {
     stop();
+    const me = run;
     const s = store.get(cam.view);
     const privacy = cam.privacy && store.get(cam.privacy)?.state === 'on';
     const why = !live() ? 'Örnek ev: Ana Sistem’e bağlanınca burada canlı görüntü olur.'
@@ -190,7 +271,25 @@ function liveCard(cam, cleanup) {
     note.hidden = !why;
     note.textContent = why || '';
     frame.classList.toggle('off', !!why);
+    liveBadge.hidden = !!why;
     if (why !== null) return;
+    frame.classList.add('loading');
+    if (mode === 'webrtc') {
+      img.hidden = true;
+      try {
+        await startRtc(streamId());
+        if (me !== run) return;
+        video.hidden = false;
+        frame.dataset.via = 'webrtc';
+        return;
+      } catch {
+        if (me !== run) return;
+        stopRtc();
+        mode = 'stream';
+      }
+    }
+    img.hidden = false;
+    frame.dataset.via = mode;
     if (mode === 'stream') {
       const u = url('camera_proxy_stream');
       if (u) img.src = u;
@@ -204,31 +303,87 @@ function liveCard(cam, cleanup) {
     if (!img.getAttribute('src')) return;
     if (mode === 'stream') { mode = 'still'; start(); return; }
     clearTimeout(retry);
-    retry = setTimeout(() => { mode = 'stream'; start(); }, 15000);
+    retry = setTimeout(() => { mode = 'webrtc'; start(); }, 15000);
   });
-  const vis = () => start();
+  const vis = () => { mode = 'webrtc'; start(); };
   document.addEventListener('visibilitychange', vis);
   cleanup.push(() => { document.removeEventListener('visibilitychange', vis); stop(); });
   const clock = setInterval(() => { stamp.textContent = new Date().toLocaleTimeString('tr-TR'); }, 1000);
   cleanup.push(() => clearInterval(clock));
+  // Only a real change restarts the picture (a camera's state also flips while it records, and its
+  // access token renews every few minutes: neither should cut the picture).
   let lastKey = '';
-  cleanup.push(store.watch([cam.view, cam.privacy].filter(Boolean), () => {
+  cleanup.push(store.watch([cam.view, cam.record, cam.privacy].filter(Boolean), () => {
     const s = store.get(cam.view);
-    const k = `${s?.state}|${cam.privacy ? store.get(cam.privacy)?.state : ''}|${!!s?.attributes?.access_token}`;
-    if (k !== lastKey) { lastKey = k; mode = 'stream'; start(); }
+    const k = `${isAvailable(s)}|${cam.privacy ? store.get(cam.privacy)?.state : ''}|${!!s?.attributes?.access_token}`;
+    if (k !== lastKey) { lastKey = k; mode = 'webrtc'; start(); }
   }));
 
-  // Turning the camera: the pad, and the positions saved in the Tapo app.
-  const press = (id) => store.press(id).catch(() => {});
-  const dirBtn = (dir, ic, label) => {
-    const id = cam.ptz[dir];
-    const b = h('button', { type: 'button', class: `ir-btn round cam-${dir}`, 'aria-label': label, title: label, disabled: !id }, icon(ic, 22));
-    if (id) b.addEventListener('click', () => press(id));
+  // A photo: the frame on the screen (WebRTC), saved next to the recordings; otherwise the camera's
+  // own snapshot (which can take a while: the camera is asked for a new picture).
+  const fileStamp = () => {
+    const d = new Date();
+    const z = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}_${z(d.getHours())}-${z(d.getMinutes())}-${z(d.getSeconds())}`;
+  };
+  const grabFrame = () => new Promise((resolve) => {
+    if (video.hidden || !video.videoWidth) { resolve(null); return; }
+    const c = document.createElement('canvas');
+    c.width = video.videoWidth;
+    c.height = video.videoHeight;
+    try { c.getContext('2d').drawImage(video, 0, 0); c.toBlob(resolve, 'image/jpeg', 0.92); } catch { resolve(null); }
+  });
+  let recTimer = null;
+  const showRecording = (secs) => {
+    clearInterval(recTimer);
+    const end = Date.now() + secs * 1000;
+    recBadge.hidden = false;
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+      recBadge.textContent = `● KAYIT ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+      if (!left) { clearInterval(recTimer); recBadge.hidden = true; }
+    };
+    tick();
+    recTimer = setInterval(tick, 1000);
+  };
+  cleanup.push(() => clearInterval(recTimer));
+
+  // Turning the camera: arrows on the picture (hold to keep turning, or the arrow keys), and the
+  // positions saved in the Tapo app. Tapo's "pan left/right" turn the lens the other way round from
+  // how the picture moves, so the left arrow presses "pan right" and the other way round: the picture
+  // goes where the arrow points.
+  const SEND = { up: 'up', down: 'down', left: 'right', right: 'left' };
+  const press = (dir) => { const id = cam.ptz[SEND[dir]]; if (id) store.press(id).catch(() => {}); };
+  const arrows = [];
+  const dirBtn = (dir, label) => {
+    const id = cam.ptz[SEND[dir]];
+    const b = h('button', { type: 'button', class: `cam-glass cam-arrow cam-${dir}`, 'aria-label': label, title: label, hidden: !id }, icon(dir, 26));
+    let hold = null;
+    const stopHold = () => { clearInterval(hold); hold = null; b.classList.remove('held'); };
+    b.addEventListener('pointerdown', (e) => {
+      if (e.button) return;
+      e.preventDefault();
+      b.setPointerCapture?.(e.pointerId);
+      b.classList.add('held');
+      press(dir);
+      clearInterval(hold);
+      hold = setInterval(() => press(dir), 700);
+    });
+    for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, stopHold);
+    b.addEventListener('click', (e) => { if (e.detail === 0) press(dir); }); // keyboard
+    cleanup.push(stopHold);
+    arrows.push(b);
     return b;
   };
   const hasPtz = Object.keys(cam.ptz).length > 0;
-  const pad = hasPtz ? h('div', { class: 'cam-pad' },
-    dirBtn('up', 'up', 'Yukarı'), dirBtn('left', 'left', 'Sola'), h('span', { class: 'cam-pad-mid' }, icon('camera', 18)), dirBtn('right', 'right', 'Sağa'), dirBtn('down', 'down', 'Aşağı')) : null;
+  if (hasPtz) frame.append(dirBtn('up', 'Yukarı'), dirBtn('down', 'Aşağı'), dirBtn('left', 'Sola'), dirBtn('right', 'Sağa'));
+  frame.classList.toggle('has-ptz', hasPtz);
+  frame.addEventListener('keydown', (e) => {
+    const dir = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }[e.key];
+    if (!dir || !hasPtz || e.target !== frame) return;
+    e.preventDefault();
+    press(dir);
+  });
   let presetSel = null;
   if (cam.preset) {
     presetSel = h('select', { 'aria-label': 'Kayıtlı konuma git' });
@@ -245,8 +400,15 @@ function liveCard(cam, cleanup) {
   photoBtn.addEventListener('click', async () => {
     if (!live()) { toast('Örnek evde fotoğraf kaydedilmez'); return; }
     photoBtn.disabled = true;
+    frame.classList.add('flash');
+    setTimeout(() => frame.classList.remove('flash'), 300);
     try {
-      await store.backend.callService('camera', 'snapshot', { filename: `${DIR}/${cam.slug}/foto_${STAMP}.jpg` }, { entity_id: cam.view });
+      let saved = false;
+      const blob = await grabFrame();
+      if (blob) {
+        try { await store.backend.uploadMedia(`${MEDIA}/${cam.slug}`, blob, `foto_${fileStamp()}.jpg`); saved = true; } catch { /* the camera's own snapshot, then */ }
+      }
+      if (!saved) await store.backend.callService('camera', 'snapshot', { filename: `${DIR}/${cam.slug}/foto_${STAMP}.jpg` }, { entity_id: cam.view }, 60000);
       toast('Fotoğraf Ana Sistem’e kaydedildi');
       window.dispatchEvent(new CustomEvent('evra-cam-clips'));
     } catch (e) { toast(`Fotoğraf kaydedilemedi: ${e.message}`, 'error'); } finally { photoBtn.disabled = false; }
@@ -256,11 +418,19 @@ function liveCard(cam, cleanup) {
     if (!live()) { toast('Örnek evde kayıt yapılmaz'); return; }
     const secs = settings().clipSecs;
     recBtn.disabled = true;
+    setTimeout(() => { recBtn.disabled = false; }, secs * 1000);
+    // Home Assistant answers only once the camera's stream has started, which can take longer than
+    // its usual answer time: a late answer isn't a failure, so only a real error is shown.
+    showRecording(secs);
+    toast(`Kaydediliyor: ${secs} saniye. Bitince “Kayıtlar”da görünür.`);
+    setTimeout(() => window.dispatchEvent(new CustomEvent('evra-cam-clips')), (secs + 10) * 1000);
     try {
       await recordNow(cam, secs);
-      toast(`Kaydediliyor: ${secs} saniye. Bitince “Kayıtlar”da görünür.`);
-      setTimeout(() => window.dispatchEvent(new CustomEvent('evra-cam-clips')), (secs + 8) * 1000);
-    } catch (e) { toast(`Kayıt başlamadı: ${e.message}`, 'error'); } finally { setTimeout(() => { recBtn.disabled = false; }, secs * 1000); }
+    } catch (e) {
+      if (/yanıt vermedi|bağlantı koptu/.test(e.message)) return;
+      clearInterval(recTimer); recBadge.hidden = true;
+      toast(`Kayıt başlamadı: ${e.message}`, 'error');
+    }
   });
   let privSw = null;
   if (cam.privacy) {
@@ -277,10 +447,23 @@ function liveCard(cam, cleanup) {
     }));
   }
 
+  const tzBox = h('div', { class: 'hint warn cam-tz', hidden: true });
+  if (live() && store.backend.haConfig) {
+    const mine = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    store.backend.haConfig().then((c) => {
+      if (!c?.time_zone || !mine || c.time_zone === mine) return;
+      const fix = h('button', { type: 'button', class: 'btn small' }, `${mine} yap`);
+      fix.addEventListener('click', async () => {
+        try { await store.backend.setTimeZone(mine); tzBox.hidden = true; toast('Ana Sistem’in saat dilimi düzeltildi'); } catch (e) { toast(`Değiştirilemedi (yönetici girişi gerekir): ${e.message}`, 'error'); }
+      });
+      tzBox.replaceChildren(h('span', null, `Ana Sistem’in saat dilimi ${c.time_zone}, bu cihazınki ${mine}. Kayıtların saati, otomasyonlar ve gün doğumu/batımı yanlış saate göre çalışır.`), fix);
+      tzBox.hidden = false;
+    }).catch(() => {});
+  }
   return card({ title: cam.area ? `${cam.name} · ${cam.area}` : cam.name, iconName: 'camera', className: 'cam-card' },
+    tzBox,
     frame,
     h('div', { class: 'cam-under' },
-      pad,
       h('div', { class: 'cam-actions' },
         presetSel,
         h('div', { class: 'cam-btns' }, photoBtn, recBtn),
@@ -290,7 +473,7 @@ function liveCard(cam, cleanup) {
 }
 
 function recordNow(cam, secs) {
-  return store.backend.callService('camera', 'record', { filename: `${DIR}/${cam.slug}/${STAMP}.mp4`, duration: secs }, { entity_id: cam.record });
+  return store.backend.callService('camera', 'record', { filename: `${DIR}/${cam.slug}/${STAMP}.mp4`, duration: secs }, { entity_id: cam.record }, (secs + 60) * 1000);
 }
 
 // ---- the camera's own settings ---------------------------------------------------------------------------

@@ -132,6 +132,14 @@ export function createLiveBackend(hassUrl) {
   let ws = null;
   let nextId = 1;
   const pending = new Map();
+  // Subscriptions other than the states' (a camera's WebRTC answer and candidates): id -> handler.
+  const subHandlers = new Map();
+  function subscribe(msg, onEvent) {
+    const id = nextId;
+    subHandlers.set(id, onEvent);
+    const ready = send(msg).catch((e) => { subHandlers.delete(id); throw e; });
+    return { ready, close: () => { if (subHandlers.delete(id)) send({ type: 'unsubscribe_events', subscription: id }).catch(() => {}); } };
+  }
   let emit = () => {};
   let setStatus = () => {};
   let retry = 0;
@@ -341,6 +349,8 @@ export function createLiveBackend(hassUrl) {
         }
       } else if (m.type === 'event' && entitiesSub !== null && m.id === entitiesSub) {
         applyCompressed(m.event);
+      } else if (m.type === 'event' && subHandlers.has(m.id)) {
+        try { subHandlers.get(m.id)(m.event); } catch { /* the screen's problem */ }
       } else if (m.type === 'event' && m.event && m.event.event_type === 'state_changed') {
         const d = m.event.data;
         emit({ type: 'update', entity_id: d.entity_id, state: d.new_state });
@@ -360,6 +370,8 @@ export function createLiveBackend(hassUrl) {
       clearInterval(pingTimer);
       for (const p of pending.values()) p.reject(new Error('bağlantı koptu'));
       pending.clear();
+      for (const fn of subHandlers.values()) { try { fn({ type: 'error', message: 'bağlantı koptu' }); } catch { /* ignore */ } }
+      subHandlers.clear();
       if (closedByUs) return;
       setStatus({ mode: 'live', state: 'reconnecting', message: 'Bağlantı koptu, yeniden deneniyor' });
       schedule();
@@ -496,6 +508,8 @@ export function createLiveBackend(hassUrl) {
     // Home Assistant's actions, to find IR modules that can send any code (esphome.<module>_send_raw).
     listServices() { return send({ type: 'get_services' }); },
     // The hub's home location, which its own weather and sunrise/sunset follow (needs an admin login).
+    haConfig() { return send({ type: 'get_config' }); },
+    setTimeZone(tz) { return send({ type: 'config/core/update', time_zone: tz }); },
     setHomeLocation(latitude, longitude) { return send({ type: 'config/core/update', latitude: Number(latitude), longitude: Number(longitude) }); },
     // Removing always succeeds while Home Assistant is connected, also for a device that
     // is offline, never finished pairing or can't be reached ("Failed to fetch"):
@@ -823,6 +837,24 @@ export function createLiveBackend(hassUrl) {
       if (entry) await rest('POST', `config/config_entries/entry/${entry.entry_id}/reload`);
     },
     // Zigbee (ZHA): every device's signal (lqi, rssi), last seen and whether it carries the network.
+    // ---- cameras' live picture over WebRTC (Home Assistant 2024.11+, its built-in go2rtc) ----
+    cameraCapabilities(entityId) { return send({ type: 'camera/capabilities', entity_id: entityId }); },
+    webrtcConfig(entityId) { return send({ type: 'camera/webrtc/get_client_config', entity_id: entityId }); },
+    webrtcOffer(entityId, offer, onEvent) { return subscribe({ type: 'camera/webrtc/offer', entity_id: entityId, offer }, onEvent); },
+    webrtcCandidate(entityId, sessionId, candidate) { return send({ type: 'camera/webrtc/candidate', entity_id: entityId, session_id: sessionId, candidate }); },
+    // A photo taken in the app, saved next to the recordings (needs an admin login).
+    async uploadMedia(folderId, blob, name) {
+      const fd = new FormData();
+      fd.append('media_content_id', folderId);
+      fd.append('file', blob, name);
+      const res = await authedFetch(`${hassUrl}/api/media_source/local_source/upload`, { method: 'POST', body: fd });
+      if (!res.ok) {
+        let msg = `${res.status}`;
+        try { const j = await res.json(); msg = j.message || msg; } catch { /* not JSON */ }
+        throw new Error(msg);
+      }
+      return res.json();
+    },
     // ---- cameras' saved clips and photos (views/cameras.js): Home Assistant's media sources ----
     browseMedia(id) { return send({ type: 'media_source/browse_media', media_content_id: id }, 20000); },
     async resolveMedia(id) {
