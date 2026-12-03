@@ -14,7 +14,7 @@ import { h, toast, relTime, isAvailable } from '../util.js';
 import { icon } from '../icons.js';
 import { card, toggle } from '../components.js';
 import { loadData, saveData, cachedData } from '../appdata.js';
-import { camNotifyOn, setCamNotify, detections, trackingSwitch } from '../camera-notify.js';
+import { camNotifyOn, setCamNotify, detections, trackingSwitch, AWAY_TEMPLATE, HOME_TEMPLATE, presenceNow, upgradePresence } from '../camera-notify.js';
 import { motionConnect, hiddenCamerasCard, nightConnect } from './camera-notify-ui.js';
 
 const KEY = 'cameras';
@@ -102,7 +102,13 @@ export function cameraList() {
     const disabled = mineAll.filter((e) => e.disabled_by === 'integration').map((e) => e.entity_id);
     const name = device ? deviceName(device) : store.get(view)?.attributes?.friendly_name || view;
     const area = areaName(entityArea(view));
-    return { key, slug, device, ids, view, record, others, disabled, name, area, ...parts(others) };
+    // The same camera's ONVIF picture (its main stream), hidden in the lists but used for smooth
+    // recordings (see smoothRecording).
+    const link = (cachedData('camLinks') || {})[slug];
+    const onvifCams = [...store.entities.values()].filter((e) => e.platform === 'onvif' && e.entity_id.startsWith('camera.') && !e.disabled_by
+      && (devIds.has(e.device_id) || (link && e.config_entry_id === link)));
+    const onvif = onvifCams.find((e) => !/(^|_)(minor|sub|sd|low)(_|$)/.test(textOf(e.entity_id))) || onvifCams[0] || null;
+    return { key, slug, device, ids, view, record, others, disabled, name, area, onvifCam: onvif?.entity_id || null, onvifEntry: onvif?.config_entry_id || null, ...parts(others) };
   }).sort((a, b) => a.name.localeCompare(b.name, 'tr'));
 }
 
@@ -201,9 +207,13 @@ export function renderCameras(main, cleanup, { params }) {
   const t = setInterval(draw, 3000);
   cleanup.push(() => clearInterval(t));
   loadData(KEY).catch(() => {});
+  // Automations from older versions: "nobody home" written again with the better test (once,
+  // after Home Assistant's automations have arrived).
+  const up = setTimeout(() => { if (store.all('automation').length) upgradePresence(cameraList(), rewriteAway).catch(() => {}); }, 8000);
+  cleanup.push(() => clearTimeout(up));
 }
 
-// The other cameras as small pictures: a still every 20 seconds, only while they're on the screen and
+// The other cameras as small pictures: a still every minute, only while they're on the screen and
 // the app is in front (each still asks the camera for a picture, so the Pi does little). The chosen
 // camera is the only one streaming. A red dot when a camera sees motion.
 function camStrip(cams, cam, pick, cleanup) {
@@ -219,6 +229,8 @@ function camStrip(cams, cam, pick, cleanup) {
     const refresh = () => {
       if (!seen || document.hidden || !live()) return;
       const s = store.get(c.view);
+      // Not while that camera records: one more connection to it can break the recording.
+      if ([c.view, c.record, c.onvifCam].some((id) => id && store.get(id)?.state === 'recording') && pic.getAttribute('src')) return;
       const privacy = c.privacy && store.get(c.privacy)?.state === 'on';
       off.hidden = isAvailable(s) && !privacy;
       off.textContent = privacy ? 'Gizlilik' : 'Ulaşılamıyor';
@@ -230,7 +242,7 @@ function camStrip(cams, cam, pick, cleanup) {
       io.observe(b);
       cleanup.push(() => io.disconnect());
     } else seen = true;
-    const t = setInterval(refresh, 20000);
+    const t = setInterval(refresh, 60000);
     cleanup.push(() => clearInterval(t));
     if (c.motion.length) cleanup.push(store.watch(c.motion, (...ss) => { dot.hidden = !ss.some((x) => x?.state === 'on'); }));
     setTimeout(refresh, 300 + i * 400); // not all at once
@@ -687,7 +699,7 @@ function liveCard(cam, cleanup) {
 }
 
 function recordNow(cam, secs) {
-  return store.backend.callService('camera', 'record', { filename: `${DIR}/${cam.slug}/${STAMP}.mp4`, duration: secs }, { entity_id: cam.record }, (secs + 60) * 1000);
+  return store.backend.callService('camera', 'record', { filename: `${DIR}/${cam.slug}/${STAMP}.mp4`, duration: secs }, { entity_id: recSource(cam) }, (secs + 60) * 1000);
 }
 
 // ---- the camera's own settings ---------------------------------------------------------------------------
@@ -771,6 +783,39 @@ function setViewPrefs(cam, patch) {
   window.dispatchEvent(new CustomEvent('evra-cam-look'));
 }
 
+// Evde biri varken kamera kapalı (gizlilik), herkes çıkınca açık. "Herkes çıktı" = telefonu olan
+// kimse evde değil (camera-notify.js AWAY_TEMPLATE); "biri geldi" = biri evde. On every Home
+// Assistant start it's checked again, so a change missed while the Pi was off still counts.
+const awayId = (cam) => `evra_cam_away_${cam.slug}`;
+function awayConfig(cam) {
+  const camOn = cam.privacy ? { action: 'switch.turn_off', target: { entity_id: cam.privacy } } : { action: 'switch.turn_on', target: { entity_id: cam.power } };
+  const camOff = cam.privacy ? { action: 'switch.turn_on', target: { entity_id: cam.privacy } } : { action: 'switch.turn_off', target: { entity_id: cam.power } };
+  return {
+    alias: `Evra · ${cam.name}: evde kimse yokken açık`,
+    description: 'Evra Kameralar: herkes evden çıkınca kamerayı açar, biri gelince kapatır (gizlilik). Evra uygulamasından açılıp kapatılır.',
+    mode: 'restart',
+    triggers: [
+      { trigger: 'template', value_template: AWAY_TEMPLATE, id: 'away' },
+      { trigger: 'template', value_template: HOME_TEMPLATE, id: 'home' },
+      { trigger: 'homeassistant', event: 'start', id: 'start' },
+    ],
+    actions: [{ choose: [
+      { conditions: [{ condition: 'template', value_template: HOME_TEMPLATE }], sequence: [camOff] },
+      { conditions: [{ condition: 'template', value_template: AWAY_TEMPLATE }], sequence: [camOn] },
+    ] }],
+  };
+}
+// Rewrites this camera's "away" automation if it's on (older versions used zone.home).
+const rewriteAway = async (cam) => {
+  if ((cam.privacy || cam.power) && store.all('automation').some((a) => a.attributes?.id === awayId(cam))) await store.backend.saveAutomation(awayId(cam), awayConfig(cam));
+};
+// "Şu an evde: …" so it's plain why the camera is on or off.
+function presenceLine() {
+  const p = presenceNow();
+  if (!p.tracked) return 'Dikkat: kimsenin telefonu “Evde kim var”a bağlı değil, Evra evin boş olduğunu bilemez (Ayarlar → Ev).';
+  return p.home.length ? `Şu an evde: ${p.home.join(', ')}.` : 'Şu an evde kimse yok görünüyor.';
+}
+
 // Things the home does by itself with this camera: Home Assistant automations Evra makes and removes.
 function autoRows(cam, cleanup) {
   const rows = [];
@@ -802,24 +847,8 @@ function autoRows(cam, cleanup) {
     rows.push(h('div', { class: 'cam-row' }, h('span', { class: 'cam-row-label' }, label,
       h('small', { class: 'muted cam-row-hint' }, 'Ne zaman, neler, ne sıklıkla: ', h('a', { href: '#/notifications/cameras' }, 'Bildirimler → Kameralar'))), nsw));
   }
-  const sw = cam.privacy || cam.power;
-  if (sw) {
-    // Evde biri varken kamera kapalı (gizlilik), herkes çıkınca açık.
-    const camOn = cam.privacy ? { action: 'switch.turn_off', target: { entity_id: cam.privacy } } : { action: 'switch.turn_on', target: { entity_id: cam.power } };
-    const camOff = cam.privacy ? { action: 'switch.turn_on', target: { entity_id: cam.privacy } } : { action: 'switch.turn_off', target: { entity_id: cam.power } };
-    autoToggle(`evra_cam_away_${cam.slug}`, 'Evden herkes çıkınca kamerayı aç, biri gelince kapat', '“Evde kim var”a göre (Ayarlar → Ev). Evdeyken görüntü alınmaz.', () => ({
-      alias: `Evra · ${cam.name}: evde kimse yokken açık`,
-      description: 'Evra Kameralar: herkes evden çıkınca kamerayı açar, biri gelince kapatır (gizlilik). Evra uygulamasından açılıp kapatılır.',
-      mode: 'restart',
-      triggers: [
-        { trigger: 'numeric_state', entity_id: 'zone.home', below: 1, id: 'away' },
-        { trigger: 'numeric_state', entity_id: 'zone.home', above: 0, id: 'home' },
-      ],
-      actions: [{ choose: [
-        { conditions: [{ condition: 'trigger', id: 'away' }], sequence: [camOn] },
-        { conditions: [{ condition: 'trigger', id: 'home' }], sequence: [camOff] },
-      ] }],
-    }));
+  if (cam.privacy || cam.power) {
+    autoToggle(awayId(cam), 'Evden herkes çıkınca kamerayı aç, biri gelince kapat', ['“Evde kim var”a göre (Ayarlar → Ev). Evdeyken görüntü alınmaz.', ' ', presenceLine()], () => awayConfig(cam));
   }
   if (!detections(cam).length) rows.unshift(h('p', { class: 'muted small' }, 'Hareket olayları bağlı değil, bu yüzden hareketle bildirim ve kayıt kurulamıyor. Aşağıdaki Kayıt kartında “Hareket algılamayı bağla” ile bir kez bağlayın.'));
   return rows;
@@ -917,6 +946,76 @@ function controlRow(id, cam, cleanup) {
 // ---- recording on the SSD --------------------------------------------------------------------------------
 
 const recId = (cam) => `evra_cam_rec_${cam.slug}`;
+
+// Smooth recordings. Tapo cameras send video times that jump (Wi-Fi hiccups, the camera's own clock),
+// so a recording stutters, and a lost piece shows as a green smear until the next full frame. Home
+// Assistant's TP-Link camera can't be told otherwise; its ONVIF picture of the same camera can:
+// "use the Pi's clock for the video times" (use_wallclock_as_timestamps) and TCP (nothing lost on
+// the way). Evra sets those once and records from the ONVIF main stream. Nothing is converted, so
+// the Pi does no more work than before.
+const recFixed = (cam) => !!settings().recFix?.[cam.slug];
+function recSource(cam) {
+  if (recFixed(cam) && cam.onvifCam && isAvailable(store.get(cam.onvifCam))) return cam.onvifCam;
+  return cam.record;
+}
+async function smoothRecording(cam) {
+  const b = store.backend;
+  if (!cam.onvifEntry) throw new Error('ONVIF bağlı değil');
+  // The answer to the options form, keeping everything else as it is.
+  const answer = (schema) => {
+    const out = {};
+    for (const f of schema || []) {
+      if (f.type === 'expandable' && Array.isArray(f.schema)) out[f.name] = answer(f.schema);
+      else if (f.name === 'rtsp_transport') out[f.name] = 'tcp';
+      else if (f.name === 'use_wallclock_as_timestamps') out[f.name] = true;
+      else if (f.default !== undefined) out[f.name] = f.default;
+    }
+    return out;
+  };
+  let step = await b.optionsFlowStart(cam.onvifEntry);
+  const flowId = step.flow_id;
+  try {
+    for (let i = 0; i < 4 && step.type === 'form'; i += 1) {
+      if (i > 0 && step.errors && Object.keys(step.errors).length) break;
+      step = await b.optionsFlowSubmit(flowId, answer(step.data_schema));
+    }
+  } catch (e) { b.optionsFlowAbort(flowId); throw e; }
+  if (step.type !== 'create_entry') {
+    if (step.type === 'form') b.optionsFlowAbort(flowId);
+    throw new Error(Object.values(step.errors || {})[0] || step.reason || 'ayar kaydedilemedi');
+  }
+  // ONVIF reads these when it starts: start it again (only ONVIF; the camera's picture comes back in seconds).
+  await b.reloadEntry(cam.onvifEntry).catch(() => {});
+  await saveData(KEY, { ...settings(), recFix: { ...(settings().recFix || {}), [cam.slug]: true } });
+  if (recAutomation(cam)) await setMotionRecording(cam, true, settings().clipSecs);
+}
+function smoothRow(cam) {
+  const msg = h('p', { class: 'small cn-msg', hidden: true });
+  if (recFixed(cam) && cam.onvifCam) {
+    return h('p', { class: 'small cn-msg ok' }, 'Akıcı kayıt açık: kayıtlar ONVIF ana görüntüsünden, Ana Sistem’in saatiyle alınıyor (takılma ve yeşil kare olmaz).');
+  }
+  if (!cam.onvifEntry) {
+    return h('p', { class: 'muted small' }, 'Kayıtlar takılıyor ya da arada yeşil oluyorsa: önce aşağıdaki “Hareket algılamayı bağla” (ONVIF) ile bağlayın; sonra burada “Kayıtları akıcı yap” çıkar.');
+  }
+  const btn = h('button', { class: 'btn primary small', type: 'button' }, 'Kayıtları akıcı yap');
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    msg.hidden = false; msg.className = 'small cn-msg'; msg.textContent = 'Ayarlanıyor…';
+    try {
+      await smoothRecording(cam);
+      msg.className = 'small cn-msg ok';
+      msg.textContent = 'Tamam. Bundan sonraki kayıtlar akıcı olur (eski kayıtlar değişmez).';
+      toast(`${cam.name}: kayıtlar akıcı`);
+    } catch (e) {
+      msg.className = 'small cn-msg bad';
+      msg.textContent = `Olmadı: ${e.message}`;
+      btn.disabled = false;
+    }
+  });
+  return h('div', { class: 'cam-smooth' },
+    h('p', { class: 'small' }, 'Kayıtlar takılıyor ya da arada yeşil kareler mi var? Tek dokunuşla düzeltilir: Ana Sistem kaydı kameranın ONVIF görüntüsünden, kendi saatiyle ve kayıpsız (TCP) alır. Görüntü dönüştürülmez; Ana Sistem’i yormaz.'),
+    btn, msg);
+}
 const recAutomation = (cam) => store.all('automation').find((s) => s.attributes?.id === recId(cam)) || null;
 
 async function setMotionRecording(cam, on, secs) {
@@ -928,9 +1027,12 @@ async function setMotionRecording(cam, on, secs) {
     description: 'Evra Kameralar: hareket görülünce kamerayı Ana Sistem’in diskine kaydeder (/media/evra-kamera). Evra uygulamasından açılıp kapatılır.',
     mode: 'single',
     triggers: [{ trigger: 'state', entity_id: cam.motion, to: 'on' }],
-    conditions: cam.privacy ? [{ condition: 'state', entity_id: cam.privacy, state: 'off' }] : [],
+    conditions: [
+      cam.privacy ? { condition: 'state', entity_id: cam.privacy, state: 'off' } : null,
+      settings().recAway ? { condition: 'template', value_template: AWAY_TEMPLATE } : null,
+    ].filter(Boolean),
     actions: [
-      { action: 'camera.record', target: { entity_id: cam.record }, data: { filename: `${DIR}/${cam.slug}/${STAMP}.mp4`, duration: secs } },
+      { action: 'camera.record', target: { entity_id: recSource(cam) }, data: { filename: `${DIR}/${cam.slug}/${STAMP}.mp4`, duration: secs } },
       { delay: { seconds: secs } },
     ],
   });
@@ -963,6 +1065,14 @@ function recordCard(cam, cleanup) {
     await saveData(KEY, { ...settings(), retainDays: Number(daysSel.value) });
     pruneCameraClips().catch(() => {});
   });
+  // Only while nobody is home (as "Evde kim var" sees it).
+  const awaySw = toggle('Yalnızca evde kimse yokken kaydet', async (on) => {
+    if (on && !presenceNow().tracked) { toast('Önce Ayarlar → Ev → “Evde kim var”da telefonları bağlayın; yoksa Evra evin boş olduğunu bilemez.', 'error'); throw new Error('no phones'); }
+    await saveData(KEY, { ...settings(), recAway: on });
+    if (recAutomation(cam)) await setMotionRecording(cam, true, settings().clipSecs).catch((e) => toast(`Olmadı: ${e.message}`, 'error'));
+  });
+  awaySw.set(!!settings().recAway, !live());
+  loadData(KEY).then(() => awaySw.set(!!settings().recAway, !live())).catch(() => {});
 
   const disk = h('p', { class: 'muted small' });
   if (live() && store.backend.systemInfo) {
@@ -975,9 +1085,11 @@ function recordCard(cam, cleanup) {
   return card({ title: 'Kayıt (Ana Sistem’in SSD’si)', iconName: 'film', className: 'cam-record' },
     h('div', { class: 'cam-rows' },
       h('div', { class: 'cam-row' }, h('span', { class: 'cam-row-label' }, 'Hareket olunca kaydet'), sw),
+      h('div', { class: 'cam-row' }, h('span', { class: 'cam-row-label' }, 'Yalnızca evde kimse yokken', h('small', { class: 'muted cam-row-hint' }, presenceLine())), awaySw),
       h('div', { class: 'cam-row' }, h('span', { class: 'cam-row-label' }, 'Kayıt uzunluğu'), secsSel),
       h('div', { class: 'cam-row' }, h('span', { class: 'cam-row-label' }, 'Kayıtları tut'), daysSel)),
-    !cam.motion.length && live() ? motionConnect(cam) : null,
+    smoothRow(cam),
+    live() && (!cam.motion.length || (!cam.onvifEntry && /tp-?link|tapo/i.test(`${cam.device?.manufacturer || ''} ${cam.device?.model || ''}`))) ? motionConnect(cam) : null,
     disk, hint,
     h('details', { class: 'cam-tech' }, h('summary', null, '7/24 kayıt ve yapay zekâ ile insan algılama'),
       h('p', { class: 'muted small' }, 'Kesintisiz kayıt için Ana Sistem’e Frigate eklentisi kurulur: görüntüyü sürekli SSD’ye yazar, eski kayıtları kendisi siler, insan/araç/hayvanı ayırt eder. Frigate kuruluysa kayıtları aşağıda “Frigate” düğmesiyle açılır. Kurulumu KURULUM.md’de “Kamera” bölümünde.')));

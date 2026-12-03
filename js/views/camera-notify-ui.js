@@ -9,10 +9,23 @@ import { cameraList, visibleCameras, isCamHidden, setCamHidden } from './cameras
 import {
   detections, camNotifySettings, saveCamNotifySettings, loadCamNotify, camNotifyOn, setCamNotify, testCamNotify,
   richPush, WHEN, COOLDOWNS, DAYS, connectOnvif, motionSetting,
-  tapoControlState, downloadTapoControl, connectTapoControl, cameraLogin, rememberCameraLogin,
+  tapoControlState, downloadTapoControl, connectTapoControl, cameraLogin, rememberCameraLogin, presenceNow,
 } from '../camera-notify.js';
 
 const live = () => store.backend?.mode === 'live';
+
+// Under "Evde kimse yokken": who Evra thinks is home right now, so a wrong guess is easy to see.
+function awayNote() {
+  const p = presenceNow();
+  if (!p.tracked) {
+    return h('p', { class: 'small cn-msg bad' }, 'Kimsenin telefonu “Evde kim var”a bağlı değil; Evra evin boş olduğunu bilemez ve bu seçenekte bildirim göndermez. ',
+      h('a', { href: '#/settings' }, 'Ayarlar → Ev → Evde kim var'), '.');
+  }
+  return h('p', { class: 'muted small' },
+    p.home.length ? `Şu an evde: ${p.home.join(', ')} (bildirim gelmez).` : 'Şu an evde kimse yok görünüyor (bildirim gelir).',
+    p.untracked.length ? ` Telefonu bağlı olmayanlar sayılmaz: ${p.untracked.join(', ')}.` : '',
+    ' Evdeyken “yok” görünüyorsanız: Ayarlar → Ev → Evde kim var.');
+}
 
 // After a new integration is added, its sensors arrive with the registry update: draw the page again then.
 function redrawSoon() {
@@ -210,7 +223,7 @@ function cameraCard(cam, cleanup, rich, onHidden) {
 
     body.replaceChildren(...[
       h('div', { class: 'cn-block' }, h('strong', null, 'Neler bildirilsin'), kinds),
-      h('div', { class: 'cn-block' }, h('strong', null, 'Ne zaman'), whenSeg),
+      h('div', { class: 'cn-block' }, h('strong', null, 'Ne zaman'), whenSeg, /away/.test(s.when) ? awayNote() : null),
       hoursOn ? h('div', { class: 'cn-block cn-hours-box' },
         h('div', { class: 'cn-hours' }, time('from'), h('span', null, '–'), time('to')),
         days,

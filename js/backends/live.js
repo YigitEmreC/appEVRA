@@ -918,6 +918,19 @@ export function createLiveBackend(hassUrl) {
     flowAbort(flowId) {
       return rest('DELETE', `config/config_entries/flow/${flowId}`).catch(() => {});
     },
+    // An integration's options ("Configure"), and reloading it so new options apply.
+    optionsFlowStart(entryId) {
+      return rest('POST', 'config/config_entries/options/flow', { handler: entryId, show_advanced_options: true });
+    },
+    optionsFlowSubmit(flowId, data) {
+      return rest('POST', `config/config_entries/options/flow/${flowId}`, data);
+    },
+    optionsFlowAbort(flowId) {
+      return rest('DELETE', `config/config_entries/options/flow/${flowId}`).catch(() => {});
+    },
+    reloadEntry(entryId) {
+      return rest('POST', `config/config_entries/entry/${entryId}/reload`);
+    },
     // Where a setup stands now: after a progress step, a sign-in in another tab,
     // or to continue one Home Assistant started itself.
     flowGet(flowId) {

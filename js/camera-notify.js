@@ -135,8 +135,36 @@ async function sendActions(cam, s, title, message) {
   return notifyActions(title, message);
 }
 
+// "Nobody home", as Evra's "Evde kim var" sees it: only the people with a phone count (a person
+// without one is "unknown" forever, which zone.home counted as away: the home looked empty while
+// someone was in it). Empty means: someone has a phone, and none of them is home. With nobody's
+// phone set up it's never "empty" (the page says so).
+const TRACKED = "states.person | selectattr('attributes.device_trackers', 'defined') | selectattr('attributes.device_trackers') | list";
+export const AWAY_TEMPLATE = `{% set p = ${TRACKED} %}{{ p | count > 0 and p | selectattr('state', 'eq', 'home') | list | count == 0 }}`;
+export const HOME_TEMPLATE = "{{ states.person | selectattr('state', 'eq', 'home') | list | count > 0 }}";
+
+/** Who Evra thinks is home now: { tracked: n people with a phone, home: [names], untracked: [names] }. */
+export function presenceNow() {
+  const ps = [...store.states.values()].filter((s) => s.entity_id.startsWith('person.'));
+  const name = (s) => s.attributes?.friendly_name || s.entity_id.slice(7);
+  const tracked = ps.filter((s) => (s.attributes?.device_trackers || []).length);
+  return { tracked: tracked.length, home: ps.filter((s) => s.state === 'home').map(name), untracked: ps.filter((s) => !(s.attributes?.device_trackers || []).length).map(name) };
+}
+
+/** Automations saved by older versions used zone.home; written again once with the new test. */
+export async function upgradePresence(cams, rewriteAway) {
+  if (!live()) return;
+  try { if (localStorage.getItem('evra.camPresence2')) return; } catch { /* do it */ }
+  await loadCamNotify().catch(() => {});
+  for (const cam of cams) {
+    if (camNotifyOn(cam) && /away/.test(camNotifySettings(cam).when)) await setCamNotify(cam, true).catch(() => {});
+    await rewriteAway?.(cam).catch(() => {});
+  }
+  try { localStorage.setItem('evra.camPresence2', '1'); } catch { /* next time again */ }
+}
+
 function whenConditions(s) {
-  const away = { condition: 'numeric_state', entity_id: 'zone.home', below: 1 };
+  const away = { condition: 'template', value_template: AWAY_TEMPLATE };
   const hours = { condition: 'time', after: `${s.from}:00`, before: `${s.to}:00` };
   const days = s.days.length && s.days.length < 7 ? { condition: 'time', weekday: s.days } : null;
   const hoursAll = days ? { condition: 'and', conditions: [hours, days] } : hours;
