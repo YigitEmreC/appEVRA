@@ -2629,3 +2629,59 @@ button.support-opt { font: inherit; text-align: left; cursor: pointer; width: 10
 .presence-diag > summary { cursor: pointer; color: var(--muted); font-weight: 650; }
 .presence-diag ul { margin: 6px 0; padding-left: 18px; display: grid; gap: 6px; }
 .presence-diag li.ok strong { color: #3ec882; }
+
+/* ---- Kameralar (js/views/cameras.js) ---- */
+.cam-view { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.cam-view > * { min-width: 0; }
+.cam-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.cam-chips .chip { cursor: pointer; border: 1px solid var(--line); }
+.cam-chips .chip.active { color: var(--accent); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--card)); }
+.cam-frame { position: relative; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; background: #0d1117; }
+.cam-frame.moving { box-shadow: 0 0 0 3px var(--warn); }
+.cam-img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.cam-frame.off .cam-img { visibility: hidden; }
+.cam-note { position: absolute; inset: 0; display: grid; place-items: center; padding: 20px; text-align: center; color: #e8eef5; font-weight: 600; background: linear-gradient(135deg, #1b2733, #0d1117); }
+.cam-stamp { position: absolute; left: 10px; bottom: 8px; font: 600 12px/1 ui-monospace, monospace; color: #fff; text-shadow: 0 1px 3px #000; }
+.cam-over-btn { position: absolute; right: 8px; bottom: 8px; width: 36px; height: 36px; border-radius: 10px; border: 0; display: grid; place-items: center; color: #fff; background: rgb(0 0 0 / 0.45); cursor: pointer; }
+.cam-frame:fullscreen { border-radius: 0; aspect-ratio: auto; }
+.cam-frame.cam-full { position: fixed; inset: 0; z-index: 200; border-radius: 0; aspect-ratio: auto; }
+.cam-under { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; margin-top: 14px; }
+.cam-pad { display: grid; grid-template-columns: repeat(3, 46px); grid-template-rows: repeat(3, 46px); gap: 4px; }
+.cam-pad .cam-up { grid-column: 2; grid-row: 1; }
+.cam-pad .cam-left { grid-column: 1; grid-row: 2; }
+.cam-pad .cam-pad-mid { grid-column: 2; grid-row: 2; display: grid; place-items: center; color: var(--muted); }
+.cam-pad .cam-right { grid-column: 3; grid-row: 2; }
+.cam-pad .cam-down { grid-column: 2; grid-row: 3; }
+.cam-actions { flex: 1 1 220px; display: grid; gap: 10px; align-content: start; }
+.cam-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.cam-rec-dot { width: 10px; height: 10px; border-radius: 50%; background: #e5484d; display: inline-block; }
+.cam-motion:empty { display: none; }
+.cam-rows { display: grid; }
+.cam-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.cam-row:last-child { border-bottom: 0; }
+.cam-row-label { flex: 1 1 auto; }
+.cam-row select { max-width: 55%; }
+.cam-range { display: inline-flex; align-items: center; gap: 8px; }
+.cam-range input { width: 140px; }
+.cam-num, .cam-val { color: var(--muted); font-size: 13px; white-space: nowrap; }
+.cam-tech { margin-top: 10px; }
+.cam-tech > summary { cursor: pointer; color: var(--muted); font-weight: 650; }
+.cam-steps { display: grid; gap: 6px; padding-left: 20px; margin: 10px 0 14px; }
+.cam-clip-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.cam-crumbs { font-size: 13px; margin-bottom: 8px; color: var(--muted); }
+.cam-clips { display: grid; gap: 6px; }
+.cam-clip { display: flex; align-items: center; gap: 8px; }
+.cam-clip-open { flex: 1; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--text); text-align: left; cursor: pointer; }
+.cam-clip-open:hover { background: var(--card-2); }
+.cam-clip-open img { width: 64px; height: 36px; object-fit: cover; border-radius: 6px; }
+.cam-clip-open > span:last-child { display: grid; }
+.cam-clip-ic { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--card-2); color: var(--accent); }
+.cam-player { position: fixed; inset: 0; z-index: 300; display: grid; place-items: center; padding: 16px; background: rgb(0 0 0 / 0.7); }
+.cam-player-box { width: min(960px, 100%); max-height: 100%; display: grid; gap: 10px; padding: 12px; border-radius: 16px; background: var(--card); }
+.cam-player-head { display: flex; align-items: center; gap: 10px; }
+.cam-player-head strong { flex: 1; }
+.cam-player-box video, .cam-player-box img { width: 100%; max-height: 75vh; border-radius: 10px; background: #000; }
+@media (max-width: 560px) {
+  .cam-row select { max-width: 60%; }
+  .cam-range input { width: 100px; }
+}

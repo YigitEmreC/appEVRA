@@ -20,6 +20,7 @@ import { renderChat } from './views/chat.js';
 import { renderScenes } from './views/scenes.js';
 import { renderSupport } from './views/support.js';
 import { renderNotifications } from './views/notifications.js';
+import { renderCameras, startCameraHousekeeping } from './views/cameras.js';
 import { openCustomizer } from './views/customize.js';
 import { getCustom, applyLook, ordered, isHidden, isEditing, setEditing, LOCKED_NAV, HEADER_ITEMS } from './custom.js';
 import { arrangeable } from './edit.js';
@@ -46,6 +47,7 @@ const VIEWS = [
   { id: 'scenes', label: 'Sahneler', icon: 'scenes', render: renderScenes, title: 'Sahneler' },
   { id: 'automations', label: 'Otomasyonlar', short: 'Otomasyon', icon: 'robot', render: renderAutomations, title: 'Otomasyonlar' },
   { id: 'energy', label: 'Enerji', icon: 'chart', render: renderEnergy, title: 'Enerji ve iklim', mobile: false },
+  { id: 'cameras', label: 'Kameralar', icon: 'camera', render: renderCameras, title: 'Kameralar', mobile: false },
   { id: 'remotes', label: 'Kumandalar', icon: 'remote', render: renderRemotes, title: 'Kumandalar', mobile: false },
   { id: 'chat', label: 'EvrAI', icon: 'devil', render: renderChat, title: 'EvrAI' },
   { id: 'notifications', label: 'Bildirimler', icon: 'bell', render: renderNotifications, title: 'Bildirimler', mobile: false },
@@ -356,6 +358,8 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
 watchForUpdates();
 // The home's health report for Evra's admin panel (js/home-report.js).
 startHomeReports();
+// Camera clips older than the chosen days are deleted from the Pi (views/cameras.js).
+startCameraHousekeeping();
 // Wall panels: the screen stays on while Evra is open, when chosen in Settings (js/screen.js).
 initKeepAwake();
 // Once per visit, after connecting: make sure this device's notifications still reach it.

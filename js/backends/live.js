@@ -823,6 +823,13 @@ export function createLiveBackend(hassUrl) {
       if (entry) await rest('POST', `config/config_entries/entry/${entry.entry_id}/reload`);
     },
     // Zigbee (ZHA): every device's signal (lqi, rssi), last seen and whether it carries the network.
+    // ---- cameras' saved clips and photos (views/cameras.js): Home Assistant's media sources ----
+    browseMedia(id) { return send({ type: 'media_source/browse_media', media_content_id: id }, 20000); },
+    async resolveMedia(id) {
+      const r = await send({ type: 'media_source/resolve_media', media_content_id: id, expires: 3600 });
+      return { ...r, url: /^https?:/.test(r.url) ? r.url : hassUrl + r.url };
+    },
+    removeMedia(id) { return send({ type: 'media_source/local_source/remove', media_content_id: id }); },
     async zhaDevices() { return (await send({ type: 'zha/devices' }, 20000)) || []; },
     async zigbeeChannel() {
       const r = await send({ type: 'zha/network/settings' }, 10000);

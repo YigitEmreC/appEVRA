@@ -371,7 +371,8 @@ function cameraCard({ device, ids, cleanup, title, iconName }) {
   frame.append(stamp);
   const sw = privacyId ? toggle('Gizlilik modu', (on) => store.call('switch', on ? 'turn_on' : 'turn_off', privacyId)) : null;
   const c = deviceCard({ title, iconName, tone: TONES.camera, className: 'camera-card' }, frame,
-    footer(device, ids, cleanup, [privacyId ? h('label', { class: 'mini-toggle' }, sw, h('span', { class: 'muted small' }, 'Gizlilik')) : null, simulateButton(motionId, 'Hareket')]));
+    footer(device, ids, cleanup, [privacyId ? h('label', { class: 'mini-toggle' }, sw, h('span', { class: 'muted small' }, 'Gizlilik')) : null, simulateButton(motionId, 'Hareket'),
+      h('a', { class: 'btn small', href: `#/cameras/${id}` }, icon('expand', 14), 'Kamerayı aç')]));
   const live = store.backend?.mode === 'live' && store.backend.hassUrl;
   const refresh = () => {
     const s = store.get(id);
