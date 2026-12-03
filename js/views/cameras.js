@@ -203,6 +203,8 @@ export function renderCameras(main, cleanup, { params }) {
   const inner = [];
   cleanup.push(() => { for (const fn of inner.splice(0)) { try { fn(); } catch { /* ignore */ } } });
   cleanup.push(store.onRegistry(draw));
+  // Drawn as soon as the states arrive (opening the app straight on Kameralar), not at the next tick.
+  cleanup.push(store.onStates(draw));
   // A camera that appears after connecting (states come after the registry).
   const t = setInterval(draw, 3000);
   cleanup.push(() => clearInterval(t));
@@ -219,6 +221,8 @@ export function renderCameras(main, cleanup, { params }) {
 function camStrip(cams, cam, pick, cleanup) {
   const tiles = cams.map((c, i) => {
     const pic = h('img', { alt: '', decoding: 'async' });
+    const kept = lastFrame(c);
+    if (kept) pic.src = kept;
     const dot = h('span', { class: 'cam-thumb-dot', hidden: true });
     const off = h('span', { class: 'cam-thumb-off', hidden: true });
     const b = h('button', { type: 'button', class: `cam-thumb${c === cam ? ' active' : ''}`, 'aria-pressed': String(c === cam), title: `${c.name}${c.area ? ` · ${c.area}` : ''} (${i + 1})` },
@@ -238,14 +242,17 @@ function camStrip(cams, cam, pick, cleanup) {
       if (tok && off.hidden) pic.src = `${store.backend.hassUrl}/api/camera_proxy/${c.view}?token=${tok}&t=${Date.now()}`;
     };
     if ('IntersectionObserver' in window) {
-      const io = new IntersectionObserver(([e]) => { seen = e.isIntersecting; if (seen && !pic.getAttribute('src')) refresh(); });
+      const io = new IntersectionObserver(([e]) => { seen = e.isIntersecting; if (seen && !pic.getAttribute('src')) setTimeout(refresh, 4000); });
       io.observe(b);
       cleanup.push(() => io.disconnect());
     } else seen = true;
     const t = setInterval(refresh, 60000);
     cleanup.push(() => clearInterval(t));
     if (c.motion.length) cleanup.push(store.watch(c.motion, (...ss) => { dot.hidden = !ss.some((x) => x?.state === 'on'); }));
-    setTimeout(refresh, 300 + i * 400); // not all at once
+    // After the live picture has started (asking the cameras for stills at the same time slows it
+    // down), one after another; with a kept picture there's no hurry at all.
+    const first = setTimeout(refresh, (kept ? 15000 : 4000) + i * 1500);
+    cleanup.push(() => clearTimeout(first));
     return b;
   });
   // Number keys 1–9 switch cameras (wall panels with a keyboard, computers).
@@ -272,11 +279,52 @@ function emptyCard() {
 
 // ---- live view ----------------------------------------------------------------------------------------
 
+// What a camera can stream and how to connect (asked together, kept 10 minutes): over the tunnel each
+// question is a round trip, and they don't change while the page is open.
+const rtcCache = new Map();
+function rtcInfo(id) {
+  const hit = rtcCache.get(id);
+  if (hit && Date.now() - hit.at < 600e3) return hit.p;
+  const b = store.backend;
+  const p = Promise.all([b.cameraCapabilities(id).catch(() => null), b.webrtcConfig(id).catch(() => null)])
+    .then(([caps, cfg]) => { if (!caps) rtcCache.delete(id); return { caps, cfg }; });
+  rtcCache.set(id, { at: Date.now(), p });
+  return p;
+}
+
+// The last picture seen of each camera, kept on this device (a small JPEG made from the video on the
+// screen; the Pi does nothing for it). Shown at once while the live picture connects, and in the
+// small pictures until their own still comes.
+const frameKey = (cam) => `evra.camFrame.${cam.slug}`;
+export const lastFrame = (cam) => { try { return localStorage.getItem(frameKey(cam)); } catch { return null; } };
+function keepFrame(cam, video) {
+  if (!video.videoWidth || video.readyState < 2) return;
+  try {
+    const w = Math.min(480, video.videoWidth);
+    const c = document.createElement('canvas');
+    c.width = w; c.height = Math.round((video.videoHeight / video.videoWidth) * w);
+    c.getContext('2d').drawImage(video, 0, 0, c.width, c.height);
+    localStorage.setItem(frameKey(cam), c.toDataURL('image/jpeg', 0.6));
+  } catch { /* full, or the picture can't be read: no picture kept */ }
+}
+
 function liveCard(cam, cleanup) {
   const img = h('img', { class: 'cam-img', alt: `${cam.name} canlı görüntü` });
   const video = h('video', { class: 'cam-img cam-video', autoplay: true, muted: true, playsinline: true, hidden: true });
   video.muted = true;
   video.addEventListener('playing', () => frame.classList.remove('loading'));
+  // The last picture of this camera while the live one connects; a new one is kept a moment after it
+  // starts, every minute while it plays, and when it stops.
+  const poster = h('img', { class: 'cam-poster', alt: '', 'aria-hidden': 'true' });
+  const saved = lastFrame(cam);
+  if (saved) poster.src = saved;
+  let frameTimer = null;
+  video.addEventListener('playing', () => {
+    clearInterval(frameTimer);
+    setTimeout(() => keepFrame(cam, video), 1500);
+    frameTimer = setInterval(() => { if (!document.hidden) keepFrame(cam, video); }, 60000);
+  });
+  cleanup.push(() => clearInterval(frameTimer));
   const note = h('div', { class: 'cam-note', hidden: true });
   const stamp = h('span', { class: 'cam-stamp' });
   const fullBtn = h('button', { type: 'button', class: 'cam-glass cam-full-btn', title: 'Tam ekran', 'aria-label': 'Tam ekran' }, icon('expand', 18));
@@ -304,7 +352,7 @@ function liveCard(cam, cleanup) {
     if (!video.muted) video.play().catch(() => {});
   });
   const bottom = h('div', { class: 'cam-bar cam-bar-bottom' }, stamp, h('span', { class: 'cam-bar-tools' }, soundBtn, fullBtn));
-  const frame = h('div', { class: 'cam-frame loading', tabindex: '0', 'aria-label': `${cam.name} canlı görüntü. Ok tuşlarıyla döndürülür.` }, video, img, note, top, bottom);
+  const frame = h('div', { class: 'cam-frame loading', tabindex: '0', 'aria-label': `${cam.name} canlı görüntü. Ok tuşlarıyla döndürülür.` }, poster, video, img, note, top, bottom);
   img.addEventListener('load', () => frame.classList.remove('loading'));
   const applyLook = () => { const v = viewPrefs(cam); frame.classList.toggle('rot180', !!v.rot); frame.classList.toggle('fill', !!v.fill); };
   applyLook();
@@ -336,6 +384,8 @@ function liveCard(cam, cleanup) {
   };
   const stopRtc = () => {
     clearTimeout(rtcTimer);
+    clearInterval(frameTimer);
+    if (video.srcObject && !video.hidden) { keepFrame(cam, video); const f = lastFrame(cam); if (f) poster.src = f; }
     sub?.close(); sub = null;
     if (pc) { try { pc.close(); } catch { /* closed */ } pc = null; }
     video.srcObject = null;
@@ -347,9 +397,8 @@ function liveCard(cam, cleanup) {
   async function startRtc(id) {
     const b = store.backend;
     if (!window.RTCPeerConnection || !b.webrtcOffer) throw new Error('no webrtc');
-    const caps = await b.cameraCapabilities(id).catch(() => null);
+    const { caps, cfg } = await rtcInfo(id);
     if (!caps?.frontend_stream_types?.includes('web_rtc')) throw new Error('no webrtc');
-    const cfg = await b.webrtcConfig(id).catch(() => null);
     const conn = new RTCPeerConnection(cfg?.configuration || {});
     pc = conn;
     if (cfg?.dataChannel) conn.createDataChannel(cfg.dataChannel);
@@ -787,12 +836,56 @@ function setViewPrefs(cam, patch) {
 // kimse evde değil (camera-notify.js AWAY_TEMPLATE); "biri geldi" = biri evde. On every Home
 // Assistant start it's checked again, so a change missed while the Pi was off still counts.
 const awayId = (cam) => `evra_cam_away_${cam.slug}`;
+// The camera's lights: its status light (LED) and, with Tapo Control, the night vision mode
+// (auto/on/off: off = no infrared glow). Each camera has its own choice (appdata cameras.homeOff).
+function camLights(cam) {
+  // TP-Link keeps the LED switch disabled at first: it's found there too and switched on when needed.
+  const isLed = (id) => domainOf(id) === 'switch' && /(^|_)led(_|$)|indicator|status_light/.test(textOf(id));
+  const led = cam.others.find(isLed) || cam.disabled.find(isLed) || null;
+  const night = nightControl(cam);
+  let nightSel = null;
+  if (night?.kind === 'select') {
+    const opts = store.get(night.id)?.attributes?.options || [];
+    const off = opts.find((o) => /^(off|kapal)/i.test(String(o)));
+    const auto = opts.find((o) => /auto|otomatik/i.test(String(o)));
+    if (off) nightSel = { id: night.id, off, auto: auto || null };
+  }
+  return { led, nightSel };
+}
+const homeOffPrefs = (cam) => ({ lights: true, ...((settings().homeOff || {})[cam.slug] || {}) });
+async function setHomeOffPrefs(cam, patch) {
+  const all = { ...(settings().homeOff || {}) };
+  all[cam.slug] = { ...homeOffPrefs(cam), ...patch };
+  await saveData(KEY, { ...settings(), homeOff: all });
+}
 function awayConfig(cam) {
   const camOn = cam.privacy ? { action: 'switch.turn_off', target: { entity_id: cam.privacy } } : { action: 'switch.turn_on', target: { entity_id: cam.power } };
   const camOff = cam.privacy ? { action: 'switch.turn_on', target: { entity_id: cam.privacy } } : { action: 'switch.turn_off', target: { entity_id: cam.power } };
+  const { led, nightSel } = homeOffPrefs(cam).lights ? camLights(cam) : {};
+  const lightIds = [led, nightSel?.id].filter(Boolean);
+  const scene = `evra_cam_lights_${cam.slug}`;
+  // Someone home: the lights as they are now are remembered (a scene), then switched off, then the camera.
+  const homeSeq = [
+    ...(lightIds.length ? [
+      { action: 'scene.create', data: { scene_id: scene, snapshot_entities: lightIds }, continue_on_error: true },
+      led ? { action: 'switch.turn_off', target: { entity_id: led }, continue_on_error: true } : null,
+      nightSel ? { action: 'select.select_option', target: { entity_id: nightSel.id }, data: { option: nightSel.off }, continue_on_error: true } : null,
+    ] : []),
+    camOff,
+  ].filter(Boolean);
+  // Nobody home: the camera on, the lights back as they were (after a Home Assistant restart the
+  // remembered scene is gone: the status light comes back on, night vision goes to automatic).
+  const awaySeq = [
+    camOn,
+    ...(lightIds.length ? [
+      { action: 'scene.turn_on', target: { entity_id: `scene.${scene}` }, continue_on_error: true },
+      led ? { if: [{ condition: 'state', entity_id: led, state: 'off' }, { condition: 'template', value_template: `{{ states('scene.${scene}') in ['unknown', 'unavailable'] }}` }], then: [{ action: 'switch.turn_on', target: { entity_id: led }, continue_on_error: true }] } : null,
+      nightSel?.auto ? { if: [{ condition: 'state', entity_id: nightSel.id, state: nightSel.off }], then: [{ action: 'select.select_option', target: { entity_id: nightSel.id }, data: { option: nightSel.auto }, continue_on_error: true }] } : null,
+    ] : []),
+  ].filter(Boolean);
   return {
-    alias: `Evra · ${cam.name}: evde kimse yokken açık`,
-    description: 'Evra Kameralar: herkes evden çıkınca kamerayı açar, biri gelince kapatır (gizlilik). Evra uygulamasından açılıp kapatılır.',
+    alias: `Evra · ${cam.name}: biri evdeyken kapalı`,
+    description: 'Evra Kameralar: biri evdeyken kamerayı kapatır (gizlilik' + (lightIds.length ? ', ışıklarıyla' : '') + '), herkes çıkınca açar. Evra uygulamasından kamera kamera ayarlanır.',
     mode: 'restart',
     triggers: [
       { trigger: 'template', value_template: AWAY_TEMPLATE, id: 'away' },
@@ -800,10 +893,27 @@ function awayConfig(cam) {
       { trigger: 'homeassistant', event: 'start', id: 'start' },
     ],
     actions: [{ choose: [
-      { conditions: [{ condition: 'template', value_template: HOME_TEMPLATE }], sequence: [camOff] },
-      { conditions: [{ condition: 'template', value_template: AWAY_TEMPLATE }], sequence: [camOn] },
+      { conditions: [{ condition: 'template', value_template: HOME_TEMPLATE }], sequence: homeSeq },
+      { conditions: [{ condition: 'template', value_template: AWAY_TEMPLATE }], sequence: awaySeq },
     ] }],
   };
+}
+// The LED switch Home Assistant keeps disabled is switched on first (then it can be turned off).
+async function ensureLights(cam) {
+  const { led } = camLights(cam);
+  if (homeOffPrefs(cam).lights && led && cam.disabled.includes(led)) {
+    await store.backend.enableEntities([led]).catch(() => {});
+    await new Promise((r) => setTimeout(r, 8000)); // the integration reloads
+  }
+}
+// Applies it now (switching it on while someone's home shouldn't wait for the next coming and going).
+async function runAwayNow(cam) {
+  await ensureLights(cam);
+  for (let i = 0; i < 6; i += 1) {
+    const a = store.all('automation').find((s) => s.attributes?.id === awayId(cam));
+    if (a) { await store.backend.callService('automation', 'trigger', { skip_condition: true }, { entity_id: a.entity_id }).catch(() => {}); return; }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
 }
 // Rewrites this camera's "away" automation if it's on (older versions used zone.home).
 const rewriteAway = async (cam) => {
@@ -819,12 +929,12 @@ function presenceLine() {
 // Things the home does by itself with this camera: Home Assistant automations Evra makes and removes.
 function autoRows(cam, cleanup) {
   const rows = [];
-  const autoToggle = (id, label, hint, config) => {
+  const autoToggle = (id, label, hint, config, afterOn) => {
     const has = () => store.all('automation').some((a) => a.attributes?.id === id);
     const sw = toggle(label, async (on) => {
       if (!live()) { toast('Örnek evde otomasyon kurulmaz'); throw new Error('demo'); }
       try {
-        if (on) await store.backend.saveAutomation(id, config());
+        if (on) { await store.backend.saveAutomation(id, config()); afterOn?.(); }
         else await store.backend.deleteAutomation(id);
         toast(on ? `${label}: açıldı` : `${label}: kapatıldı`);
       } catch (e) { toast(`Olmadı: ${e.message}`, 'error'); throw e; }
@@ -848,7 +958,25 @@ function autoRows(cam, cleanup) {
       h('small', { class: 'muted cam-row-hint' }, 'Ne zaman, neler, ne sıklıkla: ', h('a', { href: '#/notifications/cameras' }, 'Bildirimler → Kameralar'))), nsw));
   }
   if (cam.privacy || cam.power) {
-    autoToggle(awayId(cam), 'Evden herkes çıkınca kamerayı aç, biri gelince kapat', ['“Evde kim var”a göre (Ayarlar → Ev). Evdeyken görüntü alınmaz.', ' ', presenceLine()], () => awayConfig(cam));
+    // Each camera its own: e.g. the living room one off while someone's home, the door one always on.
+    const onAway = () => store.all('automation').some((a) => a.attributes?.id === awayId(cam));
+    autoToggle(awayId(cam), 'Biri evdeyken bu kamerayı kapat', ['Herkes çıkınca kendiliğinden açılır; “Evde kim var”a göre (Ayarlar → Ev). Evdeyken görüntü ve kayıt alınmaz.', ' ', presenceLine()], () => awayConfig(cam), () => runAwayNow(cam));
+    const { led, nightSel } = camLights(cam);
+    if (led || nightSel) {
+      const what = [led ? 'durum ışığı' : null, nightSel ? 'gece görüşü (kızılötesi)' : null].filter(Boolean).join(' ve ');
+      const lsw = toggle('Işıkları da kapat', async (on) => {
+        if (!live()) { toast('Örnek evde otomasyon kurulmaz'); throw new Error('demo'); }
+        try {
+          await setHomeOffPrefs(cam, { lights: on });
+          if (onAway()) { await store.backend.saveAutomation(awayId(cam), awayConfig(cam)); runAwayNow(cam); }
+          toast(on ? 'Evdeyken ışıklar da kapanır' : 'Evdeyken ışıklara dokunulmaz');
+        } catch (e) { toast(`Olmadı: ${e.message}`, 'error'); throw e; }
+      });
+      lsw.set(homeOffPrefs(cam).lights, !live());
+      loadData(KEY).then(() => lsw.set(homeOffPrefs(cam).lights, !live())).catch(() => {});
+      rows.push(h('div', { class: 'cam-row cam-row-sub' }, h('span', { class: 'cam-row-label' }, 'Işıkları da kapat',
+        h('small', { class: 'muted cam-row-hint' }, `Kamera kapalıyken şunlar da söner: ${what}. Herkes çıkınca eski haline döner.`)), lsw));
+    }
   }
   if (!detections(cam).length) rows.unshift(h('p', { class: 'muted small' }, 'Hareket olayları bağlı değil, bu yüzden hareketle bildirim ve kayıt kurulamıyor. Aşağıdaki Kayıt kartında “Hareket algılamayı bağla” ile bir kez bağlayın.'));
   return rows;

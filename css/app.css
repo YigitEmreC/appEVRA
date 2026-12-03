@@ -2803,3 +2803,9 @@ button.support-opt { font: inherit; text-align: left; cursor: pointer; width: 10
 .cam-night-connect { margin-top: 10px; }
 .cn-grid-1 { grid-template-columns: minmax(0, 1fr); }
 .cn-grid-1 .field { grid-column: auto !important; }
+/* The last picture of the camera while the live one connects (js/views/cameras.js lastFrame). */
+.cam-poster { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; filter: brightness(0.75) saturate(0.8); pointer-events: none; }
+.cam-poster:not([src]), .cam-frame:not(.loading) .cam-poster, .cam-frame.off .cam-poster { display: none; }
+.cam-frame.rot180 .cam-poster { transform: rotate(180deg); }
+.cam-frame.fill .cam-poster { object-fit: cover; }
+.cam-row-sub { padding-left: 18px; border-left: 2px solid rgb(255 255 255 / 0.08); margin-left: 4px; }

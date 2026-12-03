@@ -8,6 +8,7 @@ import { sleep, toast } from './util.js';
 const subs = new Map();      // entity_id -> Set of callbacks
 const statusSubs = new Set();
 const registrySubs = new Set();
+const statesSubs = new Set();
 
 export const store = {
   states: new Map(),
@@ -47,6 +48,12 @@ export const store = {
     for (const fn of statusSubs) fn(this.status);
   },
 
+  // Called when all states arrive at once (connecting, reconnecting).
+  onStates(fn) {
+    statesSubs.add(fn);
+    return () => statesSubs.delete(fn);
+  },
+
   // Called whenever devices, rooms or entity assignments change.
   onRegistry(fn) {
     registrySubs.add(fn);
@@ -62,6 +69,7 @@ export const store = {
       const fns = new Set();
       for (const set of subs.values()) for (const fn of set) fns.add(fn);
       for (const fn of fns) fn();
+      for (const fn of statesSubs) fn();
     } else if (msg.type === 'update') {
       if (msg.state) this.states.set(msg.entity_id, msg.state);
       else this.states.delete(msg.entity_id);
