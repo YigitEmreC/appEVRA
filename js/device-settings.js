@@ -68,13 +68,51 @@ function labelFor(id, d) {
   return name.startsWith(own) ? name.slice(own.length).trim() || name : name;
 }
 
+// Battery Zigbee devices (temperature sensors, door sensors…) sleep: they wake for a moment to send a
+// reading and can't hear anything in between, so a setting sent while one sleeps gets "device did not
+// respond" even though its readings keep arriving.
+const sleepy = (devId) => (store.devices.get(devId)?.identifiers || []).some((i) => i[0] === 'zha')
+  && deviceEntities(devId).some((e) => store.get(e.entity_id)?.attributes?.device_class === 'battery');
+const NO_ANSWER = /did not respond|yanıt vermedi|timed? ?out|delivery/i;
+const waiting = new Map(); // entity id -> stop retrying
+
+// Sends the setting again each time the device wakes (a new reading arrives) and every 2 minutes,
+// for up to an hour.
+function retryWhenAwake(id, devId, call, back) {
+  waiting.get(id)?.();
+  let busy = false;
+  const attempt = async () => {
+    if (busy) return;
+    busy = true;
+    try { await call(15000); stop(); toast('Ayar sensöre gönderildi'); } catch { busy = false; }
+  };
+  let first = true;
+  const off = store.watch(deviceEntities(devId).map((e) => e.entity_id), () => { if (first) first = false; else attempt(); });
+  const tick = setInterval(attempt, 120000);
+  const giveUp = setTimeout(() => {
+    stop();
+    back?.(store.get(id));
+    toast('Sensör bir saattir ayarı almadı. Düğmesine bir kez basıp hemen ardından yeniden deneyin.', 'error');
+  }, 3600e3);
+  function stop() { off(); clearInterval(tick); clearTimeout(giveUp); waiting.delete(id); }
+  waiting.set(id, stop);
+}
+
 // Some devices (Tapo cameras, cloud ones) answer only after they've applied a setting and read
 // everything back, which can take longer than Home Assistant's usual 15 s: wait up to a minute, and on
 // a failure show what the device really has.
 export async function setting(id, dom, service, data, back) {
+  const call = (ms) => store.backend.callService(dom, service, data, { entity_id: id }, ms);
   try {
-    await store.backend.callService(dom, service, data, { entity_id: id }, 60000);
+    waiting.get(id)?.(); // a newer choice replaces one still waiting for the device to wake
+    await call(60000);
   } catch (e) {
+    const devId = store.entities.get(id)?.device_id;
+    if (NO_ANSWER.test(e.message) && sleepy(devId)) {
+      retryWhenAwake(id, devId, call, back);
+      toast('Sensör pille çalışıyor ve şu an uykuda; ayar uyandığında gönderilecek. Hemen olsun isterseniz sensörün düğmesine bir kez basın.');
+      return;
+    }
     toast(/yanıt vermedi/.test(e.message) ? 'Cihaz bir dakikadır yanıt vermiyor; açık ve bağlı mı?' : `Ayar değişmedi: ${e.message}`, 'error');
     back?.(store.get(id));
     throw e;
