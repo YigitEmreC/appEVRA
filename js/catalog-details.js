@@ -5,7 +5,7 @@ export const DETAILS = {
   "name": "Evra Merkez Ünitesi",
   "category": "hub",
   "catalogueModel": "Raspberry Pi 4 (4GB) · Sonoff Zigbee 3.0 USB · 240GB SSD · pasif soğutmalı kasa",
-  "summary": "Evinizin akıllı beyni. Evdeki bütün sensörler, prizler, ışıklar ve vanalar bu küçük kutuya bağlanır. Evra asistanı (Home Assistant üzerinde çalışan yapay zeka destekli asistan) burada çalışır; kuralları, alarmları ve sesli/yazılı komutlarınızı bu ünite yönetir.",
+  "summary": "Evinizin akıllı beyni. Evdeki bütün sensörler, prizler, ışıklar ve vanalar bu küçük kutuya bağlanır. Kuralları, alarmları ve komutlarınızı bu ünite yönetir; EvrAI'a (Premium) yazdığınız ya da söylediğiniz komutlar da onayınızla buradan uygulanır.",
   "features": [
    "Verileriniz evinizde kalır; temel otomasyonlar internet kesilse de çalışır",
    "Sessiz, fansız alüminyum kasa ve SD karttan çok daha dayanıklı SSD disk",

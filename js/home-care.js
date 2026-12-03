@@ -8,11 +8,13 @@
 // Nothing here goes through the assistant; it's plain Home Assistant.
 
 import { store } from './store.js';
-import { h, toast } from './util.js';
+import { h, toast, loadSettings, saveSettings } from './util.js';
 import { icon } from './icons.js';
 import { card, toggle } from './components.js';
 import { notifyActions } from './notify-links.js';
-import { member, plansUrl } from './account.js';
+import { member, plansUrl, canUseAssistant } from './account.js';
+import { SUMMARY_ID } from './ai-summary.js';
+import { AI_CONSENT_VERSION } from './legal.js';
 import { cameraList } from './views/cameras.js';
 
 // ---- smart alerts ----
@@ -122,7 +124,26 @@ const ALERTS = [
         + "{% set on = states.light | selectattr('state', 'eq', 'on') | list | count %}{% if on %}{{ on }} ışık yanık.{% endif %}"),
     }),
   },
+  {
+    // EvrAI writes it (js/ai-summary.js); this automation only says when, for every screen of the home.
+    id: SUMMARY_ID, title: 'EvrAI akşam özeti', premium: true,
+    hint: "Her akşam 21:30'da EvrAI günün özetini kendi cümleleriyle yazar: açık kalanlar, ulaşılamayan cihazlar, biten piller, kapıların kaç kez açıldığı, sıcaklıklar. Evde Evra'nın bir ekranı (ör. duvar ekranı) açıkken gönderilir. Premium.",
+    config: () => ({
+      alias: 'EvrAI: akşam özeti', description: 'Evra uygulaması kurdu (Bildirimler → Akıllı uyarılar). Özeti uygulama gönderir.', mode: 'single',
+      triggers: [{ trigger: 'time', at: '21:30:00' }],
+      actions: [{ event: 'evra_ai_summary' }],
+    }),
+  },
 ];
+
+// Switching on the evening summary sends the home's states to Google Gemini every evening: the same
+// consent as EvrAI's chat (KVKK m.9), asked here if this device hasn't given it yet.
+function aiConsent() {
+  if ((loadSettings().aiConsent?.version || 0) >= AI_CONSENT_VERSION) return true;
+  const ok = window.confirm("EvrAI akşam özeti için evinizin cihaz durumları (oda ve cihaz adları, açık/kapalı, sıcaklık; kamera, kilit ve konum hariç) her akşam yapay zekâ hizmeti Google Gemini'ye (yurt dışı) gönderilir. Ayrıntılar: Ayarlar → Hesap → Gizlilik ve koşullar. Kabul ediyor musunuz?");
+  if (ok) saveSettings({ aiConsent: { version: AI_CONSENT_VERSION, at: new Date().toISOString() } });
+  return ok;
+}
 
 /**
  * Saves the alerts that are on again, so they send to today's list of phones (a phone that
@@ -145,6 +166,7 @@ export function alertsCard() {
       const b = store.backend;
       try {
         if (!b) throw new Error('Uygulama eve bağlı değil');
+        if (on && a.premium && !aiConsent()) { refresh(); return; }
         if (on) { await b.saveAutomation(a.id, a.config()); toast(`${a.title}: açıldı`); }
         else { await b.deleteAutomation(a.id); toast(`${a.title}: kapatıldı`); }
       } catch (e) {
@@ -158,7 +180,8 @@ export function alertsCard() {
     for (const r of rows) {
       let on = false;
       try { on = Boolean(await store.backend?.fetchAutomationConfig(r.a.id)); } catch { on = false; }
-      r.sw.set(on, !store.backend);
+      // A Premium alert stays off and locked without the plan (switching it off is always allowed).
+      r.sw.set(on, !store.backend || (r.a.premium && !on && !canUseAssistant()));
     }
   }
   refresh();

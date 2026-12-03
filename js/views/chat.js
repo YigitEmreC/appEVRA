@@ -16,7 +16,7 @@ import { store } from '../store.js';
 import { h, loadSettings, saveSettings, toast } from '../util.js';
 import { icon } from '../icons.js';
 import { PRODUCTS, PAIRING_LABEL } from '../catalog.js';
-import { SCENES } from '../scenes.js';
+import { SCENES, CATEGORIES } from '../scenes.js';
 import { runProposal, openInEditor } from '../assistant-actions.js';
 import { canSpeak, speak, stopSpeaking, speakingId, guessLang, canListen, listen } from '../speech.js';
 import { member, accountToken, canUseAssistant, onAccount, refreshMember, plansUrl } from '../account.js';
@@ -74,7 +74,8 @@ function appInfo() {
     hints: hints(),
     power,
     catalog: PRODUCTS.filter((p) => p.pairing !== 'none').map((p) => ({ id: p.id, name: p.name, model: p.model, pairing: p.pairing, how: PAIRING_LABEL[p.pairing] })),
-    scenes: SCENES.map(({ id, name, text }) => ({ id, name, text })),
+    // With what each scene sets, so EvrAI can change a scene (it may not change lock, camera or siren).
+    scenes: SCENES.map((s) => ({ id: s.id, name: s.name, text: s.text, settings: Object.fromEntries(CATEGORIES.filter((c) => s[c.key] != null).map((c) => [c.key, s[c.key]])) })),
   };
 }
 
@@ -103,7 +104,7 @@ function sharedState(s) {
 }
 
 // The home as the assistant sees it, the same for a real home and the demo home.
-async function homeContext() {
+export async function homeContext() {
   if (!store.backend) throw new Error('Ev henüz bağlanmadı. Biraz sonra tekrar deneyin.');
   return {
     mode: store.backend.mode === 'live' ? 'live' : 'demo',

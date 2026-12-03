@@ -6,7 +6,7 @@
 import { HOME } from './config.js';
 import { store, ensurePower, deviceName } from './store.js';
 import { sleep, setPrefs } from './util.js';
-import { SCENES, runScene } from './scenes.js';
+import { SCENES, runScene, saveScene, describeScene } from './scenes.js';
 import { evraNotifyConfig } from './notify-links.js';
 
 const TEMPLATE_KEY = 'evra.template';
@@ -110,6 +110,19 @@ export async function runProposal(p) {
         const r = await runScene(scene, a.rooms || 'all');
         if (!r.steps) return { ok: false, detail: 'Bu odalarda sahnenin değiştireceği bir şey yok.' };
         return { ok: !r.failed, detail: r.failed ? `${r.steps} değişiklikten ${r.failed} tanesi olmadı` : `${scene.name} başladı (${r.steps} değişiklik)` };
+      }
+      case 'scene_save': {
+        // A new scene, or a change to one: only the kinds the card lists change (null takes one out).
+        const old = a.scene_id ? SCENES.find((s) => s.id === a.scene_id) : null;
+        if (a.scene_id && !old) return { ok: false, detail: 'Bu sahne artık yok.' };
+        if (['lock', 'camera', 'siren'].some((k) => k in (a.patch || {}))) return { ok: false, detail: 'Kilit, kamera ve siren ayarları sahne düzenleyicisinden yapılır.' };
+        const scene = { ...(old ? JSON.parse(JSON.stringify(old)) : { id: `custom-${Date.now().toString(36)}`, icon: 'sparkle', tone: 'var(--p-sky)' }) };
+        for (const [k, v] of Object.entries(a.patch || {})) { if (v === null) delete scene[k]; else scene[k] = v; }
+        if (a.name) scene.name = a.name;
+        scene.text = a.text || describeScene(scene);
+        await saveScene(scene);
+        const ok = SCENES.some((s) => s.id === scene.id && s.name === scene.name);
+        return { ok, detail: ok ? `'${scene.name}' sahnesi ${old ? 'değişti' : 'oluşturuldu'}` : 'Sahne kaydedilemedi' };
       }
       case 'automation_save': {
         const id = a.automation_id || String(Date.now());

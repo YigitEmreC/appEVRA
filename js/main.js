@@ -32,6 +32,7 @@ import { member, memberHome, canUseAssistant, onAccount, refreshMember, plansUrl
 import { showHere, refreshPush } from './push.js';
 import { watchForUpdates } from './updates.js';
 import { startHomeReports } from './home-report.js';
+import { startAiSummary } from './ai-summary.js';
 import { initKeepAwake } from './screen.js';
 
 // Every part of Evra has loaded (js/boot.js stops waiting).
@@ -378,6 +379,8 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
 watchForUpdates();
 // The home's health report for Evra's admin panel (js/home-report.js).
 startHomeReports();
+// EvrAI's evening summary (Premium), sent by an open screen when its smart alert fires (js/ai-summary.js).
+startAiSummary();
 // Camera clips older than the chosen days are deleted from the Pi (views/cameras.js).
 startCameraHousekeeping();
 // Wall panels: the screen stays on while Evra is open, when chosen in Settings (js/screen.js).
