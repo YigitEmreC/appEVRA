@@ -39,7 +39,7 @@ PRODUCTS = [
     ("siren", "Indoor siren", "Fonri", "Wi-Fi siren", "siren", "cloud", "tuya"),
     ("curtain", "Curtain", "Tuya", "Wi-Fi curtain motor", "cover", "cloud", "tuya"),
     # Home appliances (added to the website on 22 Nov 2026)
-    ("ir-remote", "IR remote receiver", "Athom", "Athom RF433 IR Remote", "ir", "wifi", "esphome"),
+    ("ir-remote", "IR + RF remote controller", "Novato", "WAK-04 IR+RF", "ir", "wifi", "tuya_local"),
     ("smart-kettle", "Smart kettle", "Xiaomi", "Smart Kettle 2 Pro", "kettle", "wifi", "xiaomi_ble"),
     ("robot-vacuum", "Robot vacuum", "Dreame", "Dreame L10s Pro Gen 2", "vacuum", "cloud", "xiaomi_miio"),
     ("air-purifier", "Air purifier", "Xiaomi", "Smart Air Purifier 4 Compact", "fan", "cloud", "xiaomi_miio"),
@@ -108,9 +108,8 @@ def templates(product_id):
     if kind == "relay":
         return [{"domain": "switch", "suffix": "", "label": "", "state": "off", "attrs": {}}]
     if kind == "ir":
-        return [{"domain": "button", "suffix": s, "label": l, "state": "unknown", "attrs": {}}
-                for s, l in [("ac_power", "AC power"), ("ac_temp_up", "AC temperature up"), ("ac_temp_down", "AC temperature down"),
-                             ("tv_power", "TV power"), ("tv_volume_up", "TV volume up"), ("tv_volume_down", "TV volume down")]]
+        # The Novato WAK-04 through Tuya Local: a remote entity that learns (IR and RF) and sends.
+        return [{"domain": "remote", "suffix": "", "label": "", "state": "on", "attrs": {"supported_features": 3}}]
     if kind == "co2":
         return [{"domain": "sensor", "suffix": "co2", "label": "CO₂", "state": "640",
                  "attrs": {"device_class": "carbon_dioxide", "unit_of_measurement": "ppm", "state_class": "measurement"}}, _temp("22.1"), _hum("41")]

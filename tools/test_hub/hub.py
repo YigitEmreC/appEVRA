@@ -479,6 +479,9 @@ class Hub:
         "tplink": [{"name": "host", "required": True, "type": "string"}],
         "shelly": [{"name": "host", "required": True, "type": "string"}, {"name": "port", "optional": True, "type": "integer", "default": 80}],
         "esphome": [{"name": "host", "required": True, "type": "string"}, {"name": "port", "optional": True, "type": "integer", "default": 6053}],
+        # Tuya Local's manual setup (the real one can also read these from a Smart Life login).
+        "tuya_local": [{"name": "host", "required": True, "type": "string"}, {"name": "device_id", "required": True, "type": "string"},
+                       {"name": "local_key", "required": True, "type": "string", "selector": {"text": {"type": "password"}}}],
         # In Home Assistant a Bluetooth kettle is discovered by itself; here it's found by its bridge's address.
         "xiaomi_ble": [{"name": "host", "required": True, "type": "string"}],
         "onvif": [{"name": "name", "required": True, "type": "string", "default": "Camera"}, {"name": "host", "required": True, "type": "string"},
@@ -511,6 +514,16 @@ class Hub:
             },
             "error": {"cannot_connect": "Failed to connect"},
             "abort": {"already_in_progress": "Configuration flow is already in progress"},
+        },
+        "tuya_local": {
+            "step": {
+                "user": {"title": "Set up a Tuya Local device",
+                         "description": "Set the device up in the Smart Life app first, so it is on your Wi-Fi. Then enter its address, device ID and local key.",
+                         "data": {"host": "Host", "device_id": "Device ID", "local_key": "Local key"},
+                         "data_description": {"host": "The device's IP address.", "local_key": "Tuya Local can read it from your Smart Life account, or use tinytuya."}},
+            },
+            "error": {"cannot_connect": "Failed to connect to the device"},
+            "abort": {"already_configured": "Device is already configured"},
         },
         "esphome": {
             "step": {
@@ -758,6 +771,8 @@ class Hub:
                                      {"entity_id": [w._push_entity_id(n) for n in w.push_regs]}, source="panel")
             elif kind == "update-available":
                 w.make_update_available()
+            elif kind == "ir-receive":
+                w.ir_receive()
             elif kind == "clear-notifications":
                 w.notifications.clear()
             elif kind == "reset":

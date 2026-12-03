@@ -252,8 +252,9 @@ export const PRODUCTS = [
   {
     id: 'ir-remote', category: 'climate', kind: 'ir', icon: 'remote',
     name: 'Kızılötesi Kumanda Alıcısı (TV ve Klima)', nameEn: 'IR remote receiver (TV and AC)',
-    model: 'Athom RF433 IR Remote (ESPHome) · alternatif: Broadlink RM4 mini, ESP32 / Pico W IR kiti', protocol: 'Wi-Fi (ESPHome)', pairing: 'flow', integration: 'esphome', match: ['Athom', 'RF433', 'rpipicow', 'esp32', 'RM4'],
-    pairHint: 'ESPHome cihazları genellikle kendiliğinden görünür; görünmezse cihazın IP adresini girin.',
+    model: 'Novato WAK-04 (Tuya Wi-Fi, IR + RF 433 MHz) · alternatif: Broadlink RM4 Pro, Evra ESPHome IR kiti', protocol: 'Wi-Fi (Tuya Local)', pairing: 'flow', integration: 'tuya_local',
+    match: ['WAK-04', 'Novato', 'IR + RF', 'IR+RF', 'IR remote', 'Universal remote', 'Athom', 'RF433', 'rpipicow', 'esp32', 'RM4'],
+    pairHint: 'Önce Smart Life uygulamasında kurun (2,4 GHz Wi-Fi). Sonra Home Assistant\'ta HACS\'tan Tuya Local\'i kurup cihazı ekleyin; Evra kumandaları cihazın "remote" varlığıyla çalışır.',
   },
   {
     id: 'robot-vacuum', category: 'appliances', kind: 'vacuum', icon: 'vacuum',

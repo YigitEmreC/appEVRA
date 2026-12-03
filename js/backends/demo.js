@@ -46,8 +46,8 @@ function templatesFor(product) {
     case 'climate': return [{ domain: 'climate', suffix: '', label: '', state: 'heat', attrs: { current_temperature: 20.5, temperature: 21, min_temp: 5, max_temp: 30, target_temp_step: 0.5, hvac_modes: ['off', 'heat'], hvac_action: 'heating' } },
       ...(product.id === 'trv' ? [battery] : [])];
     case 'relay': return [{ domain: 'switch', suffix: '', label: '', state: 'off', attrs: {} }];
-    case 'ir': return [['ac_power', 'Klima gücü'], ['ac_temp_up', 'Klima sıcaklık artır'], ['ac_temp_down', 'Klima sıcaklık azalt'], ['tv_power', 'TV gücü'], ['tv_volume_up', 'TV sesi aç'], ['tv_volume_down', 'TV sesi kıs']]
-      .map(([suffix, label]) => ({ domain: 'button', suffix, label, state: 'unknown', attrs: {} }));
+    // The Novato WAK-04 (Tuya IR + RF) through Tuya Local: one remote entity that learns and sends.
+    case 'ir': return [{ domain: 'remote', suffix: '', label: '', state: 'on', attrs: { supported_features: 3 }, platform: 'tuya_local' }];
     case 'co2': return [{ domain: 'sensor', suffix: 'co2', label: 'CO₂', state: '640', attrs: { device_class: 'carbon_dioxide', unit_of_measurement: 'ppm', state_class: 'measurement' } }, temperature('22.1'), humidity('41')];
     case 'plug': return [
       { domain: 'switch', suffix: '', label: '', state: 'on', attrs: {} },
@@ -97,6 +97,11 @@ export function createDemoBackend() {
   const scenes = new Map();
   const log = new Map();           // entity_id -> [[iso, state]] recorded while running
   const timers = [];
+  const eventListeners = new Set(); // subscribeEvents
+  const pendingLearn = new Map();    // device id -> finish(): a blaster waiting for a key press
+  const LEARNED_KEY = 'smarthome.demo.irlearned';
+  const learned = new Set((() => { try { return JSON.parse(localStorage.getItem(LEARNED_KEY) || '[]'); } catch { return []; } })());
+  const keepLearned = () => { try { localStorage.setItem(LEARNED_KEY, JSON.stringify([...learned])); } catch { /* not kept */ } };
   const running = new Map();       // config id -> run context
   const flows = new Map();
   let historyData = null;
@@ -233,6 +238,34 @@ export function createDemoBackend() {
       return;
     }
     if (domain === 'zha' && svc === 'permit') return;
+    // A blaster (remote.*): learn_command waits for "Tuşa basılmış gibi yap"; send_command sends
+    // a "b64:"/"rf:" code or a learned one by name, like Tuya Local and Broadlink do.
+    if (domain === 'remote') {
+      const eid = ids[0];
+      if (!eid || !states.has(eid)) throw new Error('Kumanda varlığı bulunamadı');
+      const cmds = [].concat(data.command || []);
+      const keyOf = (c) => `${eid}|${data.device || ''}|${c}`;
+      if (svc === 'learn_command') {
+        const secs = Number(data.timeout) || 30;
+        const dev = entities.get(eid)?.device_id;
+        await new Promise((resolve, reject) => {
+          const t = setTimeout(() => { pendingLearn.delete(dev); reject(new Error(`${secs} saniye içinde kod alınamadı`)); }, secs * 1000);
+          pendingLearn.set(dev, () => { clearTimeout(t); pendingLearn.delete(dev); resolve(); });
+        });
+        for (const c of cmds) learned.add(keyOf(c));
+        keepLearned();
+        return;
+      }
+      if (svc === 'send_command') {
+        for (const c of cmds) {
+          const raw = /^(b64|rf):/.test(String(c));
+          if (!raw && !learned.has(keyOf(c))) throw new Error(`"${c}" komutu öğretilmemiş`);
+          window.dispatchEvent(new CustomEvent('demo-ir', { detail: { service: `remote.send_command ${eid}`, command: raw ? String(c).slice(0, 12) + '…' : c, raw } }));
+        }
+        return;
+      }
+      return;
+    }
     // An IR module sending a code (esphome.<module>_send_raw): nothing to switch in the demo.
     if (domain === 'esphome') {
       if (!/_send_raw$/.test(svc) || !Array.isArray(data.code) || !data.code.length) throw new Error(`esphome.${svc} örnek evde yok`);
@@ -477,10 +510,10 @@ export function createDemoBackend() {
     return id;
   }
 
-  function addEntity(deviceId, entityId, name, state, attrs, category) {
+  function addEntity(deviceId, entityId, name, state, attrs, category, platform = 'demo') {
     const t = nowIso();
     states.set(entityId, { entity_id: entityId, state: String(state), attributes: { friendly_name: name, ...attrs }, last_changed: t, last_updated: t });
-    entities.set(entityId, { entity_id: entityId, device_id: deviceId, area_id: null, hidden_by: null, entity_category: category || null, disabled_by: null, name: null, original_name: name, platform: 'demo' });
+    entities.set(entityId, { entity_id: entityId, device_id: deviceId, area_id: null, hidden_by: null, entity_category: category || null, disabled_by: null, name: null, original_name: name, platform });
     emit({ type: 'update', entity_id: entityId, state: states.get(entityId) });
   }
 
@@ -494,7 +527,7 @@ export function createDemoBackend() {
     const base = slug(product.name);
     for (const t of templatesFor(product)) {
       const eid = uniqueEntityId(`${t.domain}.${base}${t.suffix ? '_' + t.suffix : ''}`);
-      addEntity(id, eid, `${product.name}${t.label ? ' ' + t.label : ''}`, t.state, t.attrs, t.category);
+      addEntity(id, eid, `${product.name}${t.label ? ' ' + t.label : ''}`, t.state, t.attrs, t.category, t.platform);
     }
     emitRegistry();
     save();
@@ -835,8 +868,21 @@ export function createDemoBackend() {
       return out;
     },
 
+    // Home Assistant events a screen listens to (an IR module's esphome.ir_received).
+    async subscribeEvents(eventType, fn) {
+      const entry = { eventType, fn };
+      eventListeners.add(entry);
+      return () => eventListeners.delete(entry);
+    },
+
     // demo-only controls
     simulate: {
+      // The person pointing their own remote at an IR module and pressing a key.
+      irReceive(deviceId, pulses) {
+        pendingLearn.get(deviceId)?.(); // a blaster that was learning takes this press
+        const ev = { event_type: 'esphome.ir_received', data: { device_id: deviceId, code: pulses.join(',') }, time_fired: nowIso() };
+        for (const l of [...eventListeners]) if (l.eventType === ev.event_type) { try { l.fn(ev); } catch { /* a closed screen */ } }
+      },
       toggleWindow() { set(HOME.window.contact, stateOf(HOME.window.contact) === 'on' ? 'off' : 'on'); },
       walkIn() { this.trigger(HOME.presence.occupancy); },
       nudgeTemperature(delta) {
@@ -868,7 +914,7 @@ export function createDemoBackend() {
     resetDemo() {
       clearTimeout(saveTimer);
       blockSave = true;
-      try { localStorage.removeItem(WORLD_KEY); localStorage.removeItem(APPDATA_KEY); } catch { /* nothing saved */ }
+      try { localStorage.removeItem(WORLD_KEY); localStorage.removeItem(APPDATA_KEY); localStorage.removeItem(LEARNED_KEY); } catch { /* nothing saved */ }
     },
   };
 }

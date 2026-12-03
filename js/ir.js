@@ -1,14 +1,26 @@
 // Infrared: IR modules, the open IR code database (IRDB) and sending codes.
 //
-// Every remote belongs to one IR module (a device of the catalogue's "ir" kind), so its
-// codes leave from the module in the right room. A module can send any code when its
-// firmware has Evra's action `send_raw` (Home Assistant shows it as
-// esphome.<module>_send_raw, taking `code`: a list of pulse lengths in µs, marks
-// positive and spaces negative, sent at 38 kHz). The codes come from IRDB
+// Every remote belongs to one IR module, so its codes leave from the module in the right
+// room. Two kinds of module:
+//   esphome: Evra's own firmware (the Pico kit): its action `send_raw` (Home Assistant
+//            shows it as esphome.<module>_send_raw, taking `code`: pulse lengths in µs,
+//            marks positive and spaces negative, 38 kHz) and the event esphome.ir_received;
+//   remote:  a ready-made blaster with a Home Assistant `remote` entity, such as the Novato
+//            WAK-04 (Tuya IR + RF 433 MHz) through Tuya Local, or a Broadlink. Codes go out
+//            as remote.send_command with "b64:" + the blaster's own format (tuyaCode /
+//            broadlinkCode); keys are learned with remote.learn_command, which keeps the
+//            code in Home Assistant, and are sent back by name ({ stored }). RF keys
+//            (433 MHz) can only be learned.
+// The codes come from IRDB
 // (github.com/probonopd/irdb): a CSV per remote with functionname, protocol, device,
 // subdevice, function; encode() turns those into pulses.
+//
+// Codes can also be learned from the person's own remote: the module's receiver sends
+// what it hears to Home Assistant as an `esphome.ir_received` event (`code`: the same
+// kind of pulse list), listenForCodes() picks it up and decodeLearned() turns NEC codes
+// back into database form (anything else is kept as the exact pulses: { raw }).
 
-import { store, userDevices, deviceName, areaName } from './store.js';
+import { store, userDevices, deviceName, areaName, deviceEntities } from './store.js';
 import { productForDevice } from './catalog.js';
 
 // ---- encoding codes into pulses -----------------------------------------------------
@@ -91,8 +103,9 @@ function rc6(c) {
 const protoKey = (p) => String(p || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 export const canEncode = (protocol) => !!PROTOCOLS[protoKey(protocol)];
 
-/** A code { protocol, device, subdevice, function } as pulses for the IR module. */
+/** A code { protocol, device, subdevice, function } (or a learned { raw }) as pulses for the IR module. */
 export function encode(code) {
+  if (Array.isArray(code.raw)) return cleanPulses(code.raw);
   const f = PROTOCOLS[protoKey(code.protocol)];
   if (!f) throw new Error(`${code.protocol} biçimi desteklenmiyor`);
   return f({ device: Number(code.device), subdevice: Number(code.subdevice), function: Number(code.function) });
@@ -114,22 +127,129 @@ async function sendActions() {
 }
 export function forgetServices() { services = null; }
 
-/** The home's IR modules: [{ id, name, room, service }] (service null: its firmware can't send any code yet). */
+// Blasters with a `remote` entity: the integration decides the raw code format ("b64:"),
+// and whether it can learn RF too. Other remote entities (TV boxes, media players) are not IR modules.
+const BLASTERS = {
+  tuya_local: { format: 'tuya', rf: true, label: 'Tuya Local' },
+  broadlink: { format: 'broadlink', rf: true, label: 'Broadlink' },
+};
+
+/**
+ * The home's IR modules: [{ id, name, room, via, label, service, entity, format, canSend,
+ * canLearn, rf }]. via 'esphome' (service null: its firmware can't send any code yet) or
+ * 'remote' (entity: the blaster's remote.* entity).
+ */
 export async function irModules() {
   const actions = await sendActions();
-  const devs = userDevices().filter((d) => productForDevice(d)?.kind === 'ir');
-  return devs.map((d) => {
+  const out = [];
+  const esphome = [];
+  for (const d of userDevices()) {
+    const isIr = productForDevice(d)?.kind === 'ir';
+    const remote = deviceEntities(d.id).find((e) => e.entity_id.startsWith('remote.') && (BLASTERS[e.platform] || isIr));
+    const base = { id: d.id, name: deviceName(d), room: areaName(d.area_id) };
+    if (remote) {
+      const b = BLASTERS[remote.platform] || null;
+      out.push({ ...base, via: 'remote', label: b?.label || remote.platform, entity: remote.entity_id, service: null,
+        format: b?.format || null, canSend: !!b?.format, canLearn: true, rf: !!b?.rf });
+    } else if (isIr) esphome.push(d);
+  }
+  for (const d of esphome) {
     const names = [d.name, d.name_by_user].filter(Boolean).map(slugify);
     let service = actions.find((a) => names.some((n) => a === `${n}_send_raw`)) || null;
-    if (!service && devs.length === 1 && actions.length === 1) service = actions[0];
-    return { id: d.id, name: deviceName(d), room: areaName(d.area_id), service };
-  });
+    if (!service && esphome.length === 1 && actions.length === 1) service = actions[0];
+    out.push({ id: d.id, name: deviceName(d), room: areaName(d.area_id), via: 'esphome', label: 'ESPHome', service, entity: null,
+      format: null, canSend: !!service, canLearn: !!service, rf: false });
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name, 'tr'));
 }
 
-/** Sends one code through a module (throws, with a toast already shown, when it fails). */
+/** Whether a module can send this button (keys learned on a blaster stay on that blaster). */
+export function canSendButton(module, b) {
+  if (!module) return false;
+  if (b?.stored) return module.via === 'remote' && (!b.stored.module || b.stored.module === module.id);
+  return module.canSend;
+}
+
+/** Sends one code (database, learned pulses, or { stored } on a blaster). Throws (toast shown) when it fails. */
 export async function sendCode(module, code) {
-  if (!module?.service) throw new Error('Bu IR modülü her kodu gönderemiyor; yazılımı güncellenmeli');
+  if (!module) throw new Error('Bu kumandanın IR modülü yok');
+  if (code.stored) {
+    if (module.via !== 'remote') throw new Error('Bu tuş başka bir IR modülüne öğretildi');
+    return store.call('remote', 'send_command', { entity_id: module.entity }, { device: code.stored.device, command: code.stored.command });
+  }
+  if (module.via === 'remote') {
+    if (!module.format) throw new Error(`${module.name} yalnızca öğretilen tuşları gönderebilir`);
+    const pulses = encode(code);
+    const b64 = module.format === 'broadlink' ? broadlinkCode(pulses) : tuyaCode(pulses);
+    return store.call('remote', 'send_command', { entity_id: module.entity }, { command: `b64:${b64}` });
+  }
+  if (!module.service) throw new Error('Bu IR modülü her kodu gönderemiyor; yazılımı güncellenmeli');
   return store.call('esphome', module.service, null, { code: encode(code) });
+}
+
+// ---- blaster code formats ("b64:" codes for remote.send_command) -------------------------
+
+const toB64 = (bytes) => btoa(String.fromCharCode(...bytes));
+const fromB64 = (text) => Uint8Array.from(atob(String(text).replace(/^b64:/, '')), (c) => c.charCodeAt(0));
+
+/**
+ * Tuya's IR code (the Novato and other Tuya blasters, Tuya Local's "b64:" codes): every
+ * duration as a little-endian 16-bit number of µs, then FastLZ (level 1). Literal blocks
+ * only (a header byte of length-1, then up to 32 bytes) are valid FastLZ, so no real
+ * compression is needed to make one. Durations over 65 ms are cut to 65535 µs.
+ */
+export function tuyaCode(pulses) {
+  const bytes = [];
+  for (const v of pulses) { const u = Math.min(65535, Math.abs(Math.round(v))); bytes.push(u & 255, u >> 8); }
+  const out = [];
+  for (let i = 0; i < bytes.length; i += 32) { const chunk = bytes.slice(i, i + 32); out.push(chunk.length - 1, ...chunk); }
+  return toB64(out);
+}
+
+/** A Tuya IR code back into pulses (marks positive, spaces negative). */
+export function tuyaPulses(code) {
+  const inp = fromB64(code);
+  const out = [];
+  let i = 0;
+  while (i < inp.length) {
+    const head = inp[i++];
+    let len = head >> 5;
+    if (!len) { const n = (head & 31) + 1; for (let k = 0; k < n && i < inp.length; k++) out.push(inp[i++]); continue; }
+    if (len === 7) len += inp[i++];
+    len += 2;
+    const dist = ((head & 31) << 8 | inp[i++]) + 1;
+    for (let k = 0; k < len; k++) out.push(out[out.length - dist]);
+  }
+  const pulses = [];
+  for (let k = 0; k + 1 < out.length; k += 2) pulses.push((out[k] | out[k + 1] << 8) * (pulses.length % 2 ? -1 : 1));
+  return pulses;
+}
+
+/**
+ * Broadlink's IR packet: 0x26, repeats, data length, then each duration in units of
+ * 8192/269 µs (one byte, or 0x00 and two bytes when longer), ending 0x0d 0x05, padded to 16.
+ */
+export function broadlinkCode(pulses, repeats = 0) {
+  const data = [];
+  for (const v of pulses) {
+    const n = Math.max(1, Math.round(Math.abs(v) * 269 / 8192));
+    if (n < 256) data.push(n); else data.push(0, (n >> 8) & 255, n & 255);
+  }
+  data.push(0x0d, 0x05);
+  const packet = [0x26, repeats & 255, data.length & 255, data.length >> 8, ...data];
+  while (packet.length % 16) packet.push(0);
+  return toB64(packet);
+}
+
+/**
+ * Learns one key on a blaster (remote.learn_command): resolves once the person pressed it
+ * on their own remote, rejects after `timeout` seconds. Home Assistant keeps the code under
+ * device + command; send it back with sendCode(module, { stored }).
+ */
+export function learnOnBlaster(module, { device, command, rf = false, timeout = 30 }) {
+  if (module?.via !== 'remote') return Promise.reject(new Error('Bu modül tuş öğrenemiyor'));
+  return store.backend.callService('remote', 'learn_command', { device, command, command_type: rf ? 'rf' : 'ir', timeout },
+    { entity_id: module.entity }, (timeout + 15) * 1000);
 }
 
 // ---- the IR code database (IRDB) ------------------------------------------------------
@@ -145,6 +265,8 @@ export const REMOTE_TYPES = [
   { id: 'projector', name: 'Projektör', icon: 'film', folders: /projector/i },
   { id: 'media', name: 'Medya kutusu', icon: 'play', folders: /dvd|cable box|satellite|apple tv|dvr|media|blu-?ray|tv ?box/i },
   { id: 'light', name: 'Işık', icon: 'bulb', folders: /light/i },
+  // 433 MHz remotes (blinds, gates, fans): no database, keys are learned on an RF-capable blaster.
+  { id: 'rf', name: 'RF (433 MHz)', icon: 'radar', folders: null, rf: true },
   { id: 'other', name: 'Diğer', icon: 'remote', folders: /./ },
 ];
 export const remoteType = (id) => REMOTE_TYPES.find((t) => t.id === id) || REMOTE_TYPES[REMOTE_TYPES.length - 1];
@@ -311,4 +433,95 @@ export function buildButtons(rows) {
   return { buttons: buttons.filter((b) => b.k !== 'x' || (!seen.has(b.l) && seen.add(b.l))), skipped };
 }
 
-export const buttonCode = (b) => ({ protocol: b.p, device: b.d, subdevice: b.s, function: b.f });
+export const buttonCode = (b) => (b.stored ? { stored: b.stored } : Array.isArray(b.raw) ? { raw: b.raw }
+  : { protocol: b.p, device: b.d, subdevice: b.s, function: b.f });
+
+// ---- learning codes from the person's own remote ------------------------------------------
+
+/** A pulse list from an event's text ("9000,-4500,560,...") or an array: whole µs, starting with a mark. */
+export function cleanPulses(input) {
+  const list = (Array.isArray(input) ? input : String(input || '').split(/[\s,;]+/)).map((v) => Math.round(Number(v))).filter((v) => Number.isFinite(v) && v !== 0);
+  while (list.length && list[0] < 0) list.shift();
+  while (list.length && list[list.length - 1] < 0) list.pop();
+  return list.slice(0, 800).map((v) => Math.max(-65000, Math.min(65000, v)));
+}
+
+const near = (v, target, tol) => Math.abs(Math.abs(v) - target) <= target * tol;
+// NEC (9 ms leader) and NECx (4.5 ms leader, Samsung and others): 32 bits, LSB first.
+function decodeNec(x) {
+  if (x.length < 66 || x[1] >= 0) return null;
+  const leader = near(x[0], 9000, 0.25) && near(x[1], 4500, 0.25) ? 'NEC1' : near(x[0], 4500, 0.25) && near(x[1], 4500, 0.25) ? 'NECx2' : null;
+  if (!leader) return null;
+  const bits = [];
+  for (let i = 2; i + 1 < x.length && bits.length < 32; i += 2) {
+    if (x[i] <= 0 || !near(x[i], 560, 0.5) || x[i + 1] >= 0) return null;
+    if (near(x[i + 1], 1690, 0.35)) bits.push(1);
+    else if (near(x[i + 1], 560, 0.5)) bits.push(0);
+    else return null;
+  }
+  if (bits.length < 32) return null;
+  const byte = (k) => bits.slice(k * 8, k * 8 + 8).reduce((a, b, j) => a | (b << j), 0);
+  const [d, sub, f, check] = [0, 1, 2, 3].map(byte);
+  if ((f ^ check) !== 0xff) return null;
+  const s = leader === 'NEC1' ? (sub === 255 - d ? -1 : sub) : (sub === d ? -1 : sub);
+  return { p: leader, d, s, f };
+}
+
+/** What a learned code is: { code: { p, d, s, f } or { raw }, summary } (summary in Turkish). */
+export function decodeLearned(pulses) {
+  const x = cleanPulses(pulses);
+  const nec = decodeNec(x);
+  if (nec) return { code: nec, summary: `${nec.p.startsWith('NECx') ? 'NECx' : 'NEC'} kodu · cihaz ${nec.d}, komut ${nec.f}` };
+  return { code: { raw: x }, summary: `Kaydedilmiş sinyal · ${x.length} darbe` };
+}
+
+/** A short description of where a button's code came from. */
+export const codeSummary = (b) => (b.stored ? `Öğretildi${b.stored.rf ? ' (RF)' : ''} · IR modülünde saklı`
+  : Array.isArray(b.raw) ? `Öğretilmiş sinyal (${b.raw.length} darbe)`
+  : `${b.learned ? 'Öğretilmiş' : 'Veritabanı'} · ${String(b.p).toUpperCase().startsWith('NECX') ? 'NECx' : b.p} ${b.d}/${b.f}`);
+
+/**
+ * Whether a signal looks like a remote's key and not light flicker or other noise, which
+ * reaches the receiver as slow pulses of several ms. A remote's data pulses are short
+ * (about 0.3–2 ms), after at most a leader.
+ */
+export function looksLikeRemote(pulses) {
+  const marks = pulses.filter((v) => v > 0);
+  if (marks.length < 6) return false;
+  return marks.filter((v) => v < 2500).length / marks.length >= 0.6;
+}
+
+/**
+ * Listens for codes the module's receiver hears. onCode(pulses) is called for each; returns
+ * a function that stops listening. Needs Evra's learning part in the module's firmware.
+ */
+export async function listenForCodes(module, onCode) {
+  if (!store.backend?.subscribeEvents) throw new Error('Bu bağlantı kod dinleyemiyor');
+  return store.backend.subscribeEvents('esphome.ir_received', (ev) => {
+    const d = ev?.data || {};
+    if (d.device_id && module?.id && d.device_id !== module.id) return;
+    const pulses = cleanPulses(d.code);
+    if (pulses.length >= 12 && looksLikeRemote(pulses)) onCode(pulses);
+  });
+}
+
+/** A made-up NEC press with a receiver's timing wobble (the demo home's pretend remote). */
+export function pretendPress() {
+  const pulses = encode({ protocol: 'NEC1', device: 4 + Math.floor(Math.random() * 3), subdevice: -1, function: Math.floor(Math.random() * 120) });
+  return pulses.map((v) => Math.round(v * (0.94 + Math.random() * 0.12) + (v > 0 ? 40 : -40)));
+}
+
+// The keys a kind of remote usually has (the rest can be added with their own name).
+const TYPE_KEYS = {
+  tv: ['power', 'input', 'mute', 'vol_up', 'vol_down', 'ch_up', 'ch_down', 'up', 'down', 'left', 'right', 'ok', 'back', 'home', 'menu', 'exit', 'info', 'netflix', 'youtube', 'play', 'pause', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7', 'd8', 'd9', 'd0'],
+  ac: ['power', 'power_on', 'power_off', 'temp_up', 'temp_down', 'mode', 'fan_speed', 'swing', 'timer', 'sleep'],
+  fan: ['power', 'fan_speed', 'swing', 'mode', 'timer'],
+  audio: ['power', 'input', 'mute', 'vol_up', 'vol_down', 'play', 'pause', 'stop', 'prev', 'next'],
+  projector: ['power', 'input', 'up', 'down', 'left', 'right', 'ok', 'back', 'menu', 'vol_up', 'vol_down'],
+  media: ['power', 'up', 'down', 'left', 'right', 'ok', 'back', 'home', 'menu', 'play', 'pause', 'stop', 'rewind', 'forward', 'ch_up', 'ch_down', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7', 'd8', 'd9', 'd0'],
+  light: ['power', 'power_on', 'power_off'],
+  other: ['power', 'power_on', 'power_off'],
+  rf: ['power', 'power_on', 'power_off', 'up', 'down', 'stop'],
+};
+export const keysForType = (type) => TYPE_KEYS[type] || TYPE_KEYS.other;
+export const keyOrder = (k) => { const i = KEYS.findIndex(([key]) => key === k); return i < 0 ? 999 : i; };
