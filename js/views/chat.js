@@ -10,10 +10,14 @@
 // sends back prepared changes, shown here as cards, and the app carries out the ones
 // the person approves (assistant-actions.js), then tells the assistant the result.
 // Members without the assistant get the locked screen and nothing is sent anywhere.
+//
+// Developer mode adds, for now: talking to EvrAI out loud in real time (js/evrai-live.js; simple
+// changes then run at once, the rest still come as cards), EvrAI's personalities (js/personas.js),
+// and the (i) panel of habit suggestions (js/habits.js), from the buttons at the top right.
 
 import { HOME } from '../config.js';
 import { store } from '../store.js';
-import { h, loadSettings, saveSettings, toast } from '../util.js';
+import { h, loadSettings, saveSettings, toast, isDev } from '../util.js';
 import { icon } from '../icons.js';
 import { PRODUCTS, PAIRING_LABEL } from '../catalog.js';
 import { SCENES, CATEGORIES } from '../scenes.js';
@@ -26,6 +30,9 @@ import { mascot } from '../mascot.js';
 import { pauseWake, resumeWake } from '../wake.js';
 import { getLang } from '../i18n.js';
 import { createMascot } from '../mascot-puppet.js';
+import { canTalkLive, startLive } from '../evrai-live.js';
+import { activePersona, personaForServer, onPersonas, loadPersonas } from '../personas.js';
+import { openHabits, openPersonas, countHabits } from './evrai-panels.js';
 
 const CHAT_KEY = 'evra.chat';
 const MAX_KEPT = 60; // messages kept for this browser tab
@@ -254,10 +261,28 @@ function chatView(root, cleanup, prefill = '') {
     });
   }
   cleanup.push(stopSpeaking); // leaving the tab stops the voice
+  // Developer mode: talk out loud, EvrAI's personality, and the (i) habit suggestions.
+  const liveBtn = canTalkLive() ? h('button', { class: 'btn ghost small dev-only live-btn', type: 'button', 'aria-pressed': 'false' }, icon('waves', 14), 'Canlı konuş') : null;
+  const personaBtn = h('button', { class: 'btn ghost small dev-only persona-btn', type: 'button', 'aria-haspopup': 'dialog' });
+  const paintPersona = (pr = activePersona()) => {
+    personaBtn.replaceChildren(icon('face', 14), pr.name);
+    personaBtn.title = `EvrAI'nın kişiliği: ${pr.name}. Değiştirmek için dokunun.`;
+    personaBtn.setAttribute('aria-label', `EvrAI'nın kişiliği: ${pr.name}`);
+  };
+  paintPersona();
+  const habitBadge = h('span', { class: 'habit-badge', hidden: true, 'aria-hidden': 'true' });
+  const infoBtn = h('button', { class: 'icon-btn dev-only habit-btn', type: 'button', 'aria-haspopup': 'dialog', 'aria-label': 'Alışkanlık önerileri', title: 'Alışkanlık önerileri' },
+    icon('info', 18), habitBadge);
+  const paintHabits = (n) => {
+    habitBadge.hidden = !n;
+    habitBadge.textContent = n > 9 ? '9+' : String(n || '');
+    infoBtn.setAttribute('aria-label', n ? `Alışkanlık önerileri, ${n} yeni` : 'Alışkanlık önerileri');
+  };
   const head = h('header', { class: 'chat-head' },
     h('span', { class: 'chat-avatar', 'aria-hidden': 'true' }, mascot(46)),
     h('div', { class: 'chat-titles' }, h('h2', null, 'EvrAI'), status),
-    h('div', { class: 'chat-head-actions' }, ...[voiceBtn, newChat].filter(Boolean)));
+    h('div', { class: 'chat-head-actions' }, ...[liveBtn, personaBtn, voiceBtn, newChat].filter(Boolean)),
+    infoBtn); // pinned to the top right corner
 
   const intro = h('div', { class: 'msg assistant intro' },
     h('div', { class: 'msg-body' }, h('p', null, 'Merhaba, ben EvrAI! Eviniz hakkında her şeyi sorabilir ya da neyi değiştirmek istediğinizi söyleyebilirsiniz: cihazlar, sahneler, otomasyonlar, odalar, yeni cihaz eşleştirme, Evra ürünleri.'),
@@ -289,10 +314,13 @@ function chatView(root, cleanup, prefill = '') {
       h('div', { class: 'proposal-head' }, h('span', { class: 'proposal-icon', 'aria-hidden': 'true' }, icon(KIND_ICON[p.kind] || 'sparkle', 16)), h('strong', null, p.title)),
       p.details?.length ? h('ul', { class: 'proposal-details' }, p.details.map((d) => h('li', null, d))) : null,
       buttons, result);
-    const report = (status, detail) => fetch(`${base}/outcome`, {
-      method: 'POST', headers: authHeaders(),
-      body: JSON.stringify({ session: chat.session, proposal: p.id, status, detail }),
-    }).catch(() => {});
+    // A card from the voice conversation tells that conversation (while it's still going).
+    const report = (status, detail) => (p.live
+      ? Promise.resolve(p.live === live?.id ? live.ctrl?.outcome(p.id, status, detail) : null)
+      : fetch(`${base}/outcome`, {
+        method: 'POST', headers: authHeaders(),
+        body: JSON.stringify({ session: chat.session, proposal: p.id, status, detail }),
+      }).catch(() => {}));
     const finish = (status, text) => {
       p.status = status;
       p.result = text;
@@ -327,7 +355,7 @@ function chatView(root, cleanup, prefill = '') {
         result.textContent = '';
       } else {
         buttons.replaceChildren();
-        const ico = { done: 'check', review: 'check', failed: 'alert', retried: 'refresh' }[p.status] || 'close';
+        const ico = { done: 'check', review: 'check', failed: 'alert', retried: 'refresh', running: 'refresh' }[p.status] || 'close';
         result.replaceChildren(icon(ico, 14), ` ${p.status === 'failed' ? 'Olmadı: ' : ''}${p.result || ''}`);
         if (p.status === 'failed') buttons.replaceChildren(...failedButtons());
       }
@@ -360,6 +388,7 @@ Hata: ${p.result || 'bilinmiyor'}`); } catch { /* storage blocked */ }
         }
         await report('failed', r.detail);
         p.result = r.detail;
+        if (p.live) { p.tries = (p.tries || 1) + 1; finish('failed', r.detail); puppet.set('sad', 2000); return; }
         finish('retried', 'EvrAI hatayı düzeltip yeniden hazırlıyor (soru hakkınızdan düşmez)');
         ask('Onayladığım değişiklik bir hata yüzünden olmadı (hata sonuçlarda). Aynı değişikliği hatayı düzelterek yeniden hazırla; başka bir şey ekleme.', true, false, { repair: p.id, tries: p.tries || 1 });
       });
@@ -367,6 +396,7 @@ Hata: ${p.result || 'bilinmiyor'}`); } catch { /* storage blocked */ }
     }
 
     draw();
+    card.redraw = draw;
     return card;
   }
 
@@ -431,6 +461,7 @@ Hata: ${p.result || 'bilinmiyor'}`); } catch { /* storage blocked */ }
   async function ask(text, isRetry = false, byVoice = false, repair = null) {
     text = String(text || '').trim();
     if (!text || busy) return;
+    if (live) { if (live.ctrl && !live.ctrl.ended) { live.ctrl.text(text); add({ role: 'user', text }); } return; } // typed while talking: EvrAI reads it
     if (!isRetry) add({ role: 'user', text });
     stopSpeaking();
     busy = true;
@@ -447,7 +478,11 @@ Hata: ${p.result || 'bilinmiyor'}`); } catch { /* storage blocked */ }
       const home = await homeContext();
       const res = await fetch(`${base}/chat`, {
         method: 'POST', headers: authHeaders(),
-        body: JSON.stringify({ session: chat.session, message: text, home, lang: getLang(), ...(repair ? { repair: repair.repair } : {}) }),
+        body: JSON.stringify({
+          session: chat.session, message: text, home, lang: getLang(),
+          ...(repair ? { repair: repair.repair } : {}),
+          ...(isDev() ? { persona: personaForServer() } : {}), // developer mode: EvrAI's chosen personality
+        }),
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -510,7 +545,7 @@ Hata: ${p.result || 'bilinmiyor'}`); } catch { /* storage blocked */ }
   });
   cleanup.push(() => hearing?.cancel());
   // "Hey EvrAI" heard elsewhere in the app (js/wake.js): listen for the question.
-  const onWake = () => { if (mic && !hearing && !busy) mic.click(); };
+  const onWake = () => { if (mic && !hearing && !busy && !live) mic.click(); };
   window.addEventListener('evrai-wake', onWake);
   cleanup.push(() => window.removeEventListener('evrai-wake', onWake));
 
@@ -538,6 +573,7 @@ Hata: ${p.result || 'bilinmiyor'}`); } catch { /* storage blocked */ }
   });
 
   newChat.addEventListener('click', () => {
+    if (live) endLive(live.id);
     fetch(`${base}/reset`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ session: chat.session }) }).catch(() => {});
     stopSpeaking();
     chat.session = newSession();
@@ -548,6 +584,221 @@ Hata: ${p.result || 'bilinmiyor'}`); } catch { /* storage blocked */ }
     puppet.set('wave', 1600);
     puppet.say('Temiz bir sayfa açtık!', 2200);
   });
+
+  // ---- talking out loud (developer mode) ----
+  // live is { id, ctrl } while a voice conversation runs. What's said appears in the conversation
+  // as it's spoken; changes EvrAI prepares come as cards, and the simple ones run at once.
+  let live = null;
+  let liveSeq = 0;
+  const AUTO_RUN = new Set(['control', 'press', 'scene']);
+  const LIVE_WORDS = {
+    connecting: 'Bağlanıyor…', listening: 'Dinliyorum, konuşabilirsiniz',
+    speaking: 'EvrAI konuşuyor (sözünü kesebilirsiniz)', working: 'Yapıyorum…', ended: 'Sesli sohbet bitti',
+  };
+  const LIVE_MOOD = { connecting: 'thinking', listening: 'listening', speaking: 'talking', working: 'thinking' };
+  const liveState = h('strong', { class: 'live-state' }, LIVE_WORDS.connecting);
+  const liveCaption = h('p', { class: 'live-caption small', 'aria-hidden': 'true' });
+  const livePersona = h('span', { class: 'live-persona muted small' });
+  const liveOrb = h('span', { class: 'live-orb', 'aria-hidden': 'true' }, icon('waves', 22));
+  const liveMute = h('button', { class: 'btn ghost small', type: 'button', 'aria-pressed': 'false' });
+  const liveEnd = h('button', { class: 'btn small danger', type: 'button' }, icon('stop', 14), 'Bitir');
+  const livePanel = h('div', { class: 'live-panel', role: 'group', 'aria-label': 'EvrAI ile sesli sohbet', hidden: true },
+    liveOrb,
+    h('div', { class: 'live-text' }, h('span', { role: 'status' }, liveState), liveCaption, livePersona),
+    h('div', { class: 'live-actions' }, liveMute, liveEnd),
+    h('p', { class: 'live-note muted small' }, 'Sesiniz Evra üzerinden Google Gemini\'ye canlı iletilir, kaydedilmez. Işık, düğme ve sahne gibi basit değişiklikler hemen yapılır; diğerleri onayınızı bekler.'));
+  const paintMute = (on) => {
+    liveMute.setAttribute('aria-pressed', String(on));
+    liveMute.replaceChildren(icon(on ? 'mute' : 'mic', 14), on ? 'Mikrofonu aç' : 'Sessize al');
+  };
+  paintMute(false);
+  let levelFrame = 0, levelNow = 0;
+  const paintLevel = () => { levelFrame = 0; liveOrb.style.setProperty('--level', levelNow.toFixed(3)); };
+  cleanup.push(() => cancelAnimationFrame(levelFrame));
+
+  // The turn being spoken: the person's words and EvrAI's, each a message that grows.
+  let turn = { user: null, bot: null };
+  function liveBubble(role, before = null) {
+    const m = role === 'user' ? { role, text: '', voice: true } : { role, text: '', voice: true, proposals: [] };
+    const p = h('p');
+    const props = h('div', { class: 'proposals' });
+    const el = h('div', { class: `msg ${role} voice` },
+      h('span', { class: 'sr-only' }, role === 'user' ? 'Siz (sesli): ' : 'EvrAI (sesli): '),
+      h('div', { class: 'msg-body' }, p), role === 'assistant' ? props : null);
+    // The person's words go before EvrAI's, also when their transcript comes in a moment later.
+    const at = before ? chat.messages.indexOf(before.m) : -1;
+    if (at >= 0) { chat.messages.splice(at, 0, m); before.el.before(el); } else { chat.messages.push(m); log.append(el); }
+    suggest.hidden = true;
+    reveal(el);
+    return { m, el, p, props };
+  }
+  const growText = (t, piece) => { t.m.text += piece; t.p.textContent = t.m.text.trim(); };
+  function endTurn() {
+    for (const t of [turn.user, turn.bot]) {
+      if (!t || t.m.text.trim() || t.m.proposals?.length) continue;
+      const i = chat.messages.indexOf(t.m);
+      if (i >= 0) chat.messages.splice(i, 1);
+      t.el.remove();
+    }
+    if (turn.user || turn.bot) saveChat(chat);
+    turn = { user: null, bot: null };
+  }
+
+  function onLive(id, name, data) {
+    if (live?.id !== id) return;
+    switch (name) {
+      case 'status':
+        liveState.textContent = LIVE_WORDS[data] || '';
+        livePanel.dataset.state = data;
+        if (LIVE_MOOD[data]) puppet.set(LIVE_MOOD[data]);
+        break;
+      case 'ready':
+        showUsage({ used: data.used, limit: data.limit });
+        puppet.say('Sizi dinliyorum!', 2000);
+        break;
+      case 'usage': showUsage(data); break;
+      case 'level':
+        levelNow = data;
+        if (!levelFrame) levelFrame = requestAnimationFrame(paintLevel);
+        break;
+      case 'heard':
+        if (!turn.user) turn.user = liveBubble('user', turn.bot);
+        growText(turn.user, data);
+        liveCaption.textContent = turn.user.m.text.trim().slice(-160);
+        break;
+      case 'said':
+        if (!turn.bot) turn.bot = liveBubble('assistant');
+        growText(turn.bot, data);
+        liveCaption.textContent = turn.bot.m.text.trim().slice(-160);
+        break;
+      case 'interrupted':
+      case 'turn':
+        endTurn();
+        break;
+      case 'ended':
+        endLive(id, data.error, data.reason);
+        break;
+      default:
+    }
+  }
+
+  // A change EvrAI prepared while talking: simple ones run now, the rest wait for Approve.
+  async function liveChange(id, p) {
+    if (live?.id !== id) return { status: 'failed', detail: 'Sohbet bitti.' };
+    if (!turn.bot) turn.bot = liveBubble('assistant');
+    const prop = { ...p, live: id, status: 'pending' };
+    turn.bot.m.proposals.push(prop);
+    const card = proposalCard(prop, turn.bot.m);
+    turn.bot.props.append(card);
+    reveal(card);
+    if (!AUTO_RUN.has(prop.action?.type) || prop.danger) { saveChat(chat); return { status: 'card' }; }
+    prop.status = 'running';
+    prop.result = 'Yapılıyor…';
+    card.redraw();
+    const r = await runProposal(prop);
+    prop.status = r.ok ? 'done' : 'failed';
+    prop.result = r.detail;
+    if (!r.ok) prop.tries = 1;
+    card.redraw();
+    saveChat(chat);
+    puppet.set(r.ok ? 'happy' : 'sad', 1200);
+    return { status: r.ok ? 'done' : 'failed', detail: r.detail };
+  }
+
+  // States that change while talking go to EvrAI, so it knows the light it just switched is on.
+  let unwatch = [];
+  function watchStates(id) {
+    const pending = new Map();
+    let timer = 0, armed = false;
+    const flush = () => { timer = 0; if (live?.id === id) live.ctrl?.states([...pending.values()]); pending.clear(); };
+    unwatch = [...store.states.keys()].filter(shared).map((eid) => store.watch(eid, (st) => {
+      if (!armed || !st) return; // watch() also calls at once; only changes count
+      pending.set(eid, sharedState(st));
+      if (!timer) timer = setTimeout(flush, 600);
+    }));
+    armed = true;
+    unwatch.push(() => clearTimeout(timer));
+  }
+  const stopWatching = () => unwatch.splice(0).forEach((fn) => fn());
+
+  // While talking the message box stays: what's typed there goes into the conversation.
+  function showLive(on) {
+    livePanel.hidden = !on;
+    note.hidden = on; // the voice panel has its own note
+    section.classList.toggle('live-on', on);
+    if (mic) mic.hidden = on;
+    input.placeholder = on ? "EvrAI'ya yazın; sesli sohbet sürüyor…" : "EvrAI'ya sorun…";
+    if (liveBtn) {
+      liveBtn.setAttribute('aria-pressed', String(on));
+      liveBtn.replaceChildren(icon(on ? 'stop' : 'waves', 14), on ? 'Konuşmayı bitir' : 'Canlı konuş');
+    }
+    if (on) { liveCaption.textContent = ''; paintMute(false); livePanel.dataset.state = 'connecting'; liveState.textContent = LIVE_WORDS.connecting; }
+  }
+
+  async function startTalking() {
+    if (live || busy) return;
+    const id = ++liveSeq;
+    live = { id, ctrl: null };
+    stopSpeaking();
+    hearing?.cancel();
+    pauseWake(); // "Hey EvrAI" steps aside while EvrAI listens
+    showLive(true);
+    const pr = activePersona();
+    livePersona.textContent = `Kişilik: ${pr.name}`;
+    let home;
+    try { home = await homeContext(); } catch (e) { endLive(id, e.message, 'error'); return; }
+    if (!alive || live?.id !== id) return;
+    const ctrl = await startLive({
+      base, token: accountToken(), home, persona: personaForServer(pr), lang: getLang(),
+      onChange: (p) => liveChange(id, p), on: (n, d) => onLive(id, n, d),
+    });
+    if (!ctrl) return; // it already ended, and said why
+    if (!alive || live?.id !== id) { ctrl.stop(); return; }
+    live.ctrl = ctrl;
+    watchStates(id);
+  }
+
+  function endLive(id, error = '', reason = '') {
+    if (live?.id !== id) return;
+    const ctrl = live.ctrl;
+    live = null;
+    ctrl?.stop();
+    stopWatching();
+    endTurn();
+    showLive(false);
+    resumeWake();
+    if (!alive) return;
+    puppet.set('idle');
+    puppet.say(error ? '' : 'Görüşmek üzere!', 1800);
+    if (error) toast(error, ['idle', 'time'].includes(reason) ? 'info' : 'error');
+  }
+
+  liveBtn?.addEventListener('click', () => { if (live) { if (live.ctrl) live.ctrl.stop(); else endLive(live.id); } else startTalking(); });
+  liveEnd.addEventListener('click', () => { if (live?.ctrl) live.ctrl.stop(); else if (live) endLive(live.id); });
+  liveMute.addEventListener('click', () => { if (!live?.ctrl) return; live.ctrl.mute(!live.ctrl.muted); paintMute(live.ctrl.muted); });
+  cleanup.push(() => { if (live) { live.ctrl?.stop(); live = null; stopWatching(); resumeWake(); } });
+  // Developer mode switched off while talking: the conversation ends.
+  const onPrefs = () => { if (!isDev() && live) endLive(live.id); };
+  window.addEventListener('evra-prefs', onPrefs);
+  cleanup.push(() => window.removeEventListener('evra-prefs', onPrefs));
+
+  // ---- personality and habit suggestions (developer mode) ----
+  personaBtn.addEventListener('click', () => openPersonas({ onChange: paintPersona }));
+  cleanup.push(onPersonas(() => paintPersona()));
+  loadPersonas().then(() => { if (alive) paintPersona(); }).catch(() => {});
+  infoBtn.addEventListener('click', () => openHabits({ onCount: paintHabits }));
+  let counted = false;
+  const countLater = (ms) => {
+    if (counted || !isDev()) return;
+    counted = true;
+    const t = setTimeout(() => countHabits().then((n) => { if (alive) paintHabits(n); }).catch(() => {}), ms);
+    cleanup.push(() => clearTimeout(t));
+  };
+  countLater(1500);
+  // Developer mode switched on with the tab open: count then.
+  const onDevOn = () => countLater(300);
+  window.addEventListener('evra-prefs', onDevOn);
+  cleanup.push(() => window.removeEventListener('evra-prefs', onDevOn));
 
   // Connects only now, when the assistant's tab is open (and only for members with the assistant).
   const where = () => (store.backend?.mode === 'live' ? 'Evinizden yanıtlar' : 'Örnek evden yanıtlar');
@@ -568,7 +819,7 @@ Hata: ${p.result || 'bilinmiyor'}`); } catch { /* storage blocked */ }
     }
   }
 
-  const section = h('section', { class: 'chat', 'aria-label': 'EvrAI' }, head, log, suggest, h('div', { class: 'chat-dock' }, puppet.el, form, note));
+  const section = h('section', { class: 'chat', 'aria-label': 'EvrAI' }, head, log, suggest, h('div', { class: 'chat-dock' }, puppet.el, livePanel, form, note));
   root.append(section);
   // Whole body when there's room beside the conversation, else peeking over the message box.
   const fit = () => {

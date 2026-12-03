@@ -635,12 +635,57 @@ export function createDemoBackend() {
     for (const ctx of running.values()) ctx.cancelled = true;
   }
 
+  // Made-up routines for the demo's two weeks before the snapshot's day, so EvrAI's habit
+  // suggestions (js/habits.js) have something to find: the LED on around 18:00 and off around
+  // 02:00, now and then on for a bit at midday, and the plug on weekday mornings. The same on
+  // every load (seeded by the day), and never inside the snapshot's own last day.
+  const ROUTINES = {
+    'light.bg_crib_led': [
+      { state: 'off', at: 115, jitter: 22, miss: 0.15 },
+      { state: 'on', at: 1080, jitter: 16, miss: 0.1 },
+      { state: 'on', at: 760, jitter: 150, miss: 0.75, back: 25 },
+    ],
+    'switch.bg_crib_plug': [
+      { state: 'on', at: 450, jitter: 8, miss: 0.05, weekdays: true },
+      { state: 'off', at: 500, jitter: 10, miss: 0.04, weekdays: true },
+    ],
+  };
+  function seeded(text) {
+    let a = 2166136261;
+    for (let i = 0; i < text.length; i++) a = Math.imul(a ^ text.charCodeAt(i), 16777619);
+    return () => {
+      a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function routineRows(id, until) {
+    const plan = ROUTINES[id];
+    if (!plan) return [];
+    const rows = [];
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    for (let back = 15; back >= 0; back--) {
+      const day = new Date(today.getTime() - back * 86400000);
+      plan.forEach((r, i) => {
+        if (r.weekdays && (day.getDay() === 0 || day.getDay() === 6)) return;
+        const rnd = seeded(`${id}|${day.toDateString()}|${i}`);
+        if (rnd() < r.miss) return;
+        const t = day.getTime() + (r.at + Math.round((rnd() * 2 - 1) * r.jitter)) * 60000;
+        rows.push([t, r.state]);
+        if (r.back) rows.push([t + r.back * 60000, r.state === 'on' ? 'off' : 'on']);
+      });
+    }
+    return rows.filter(([t]) => t < until).map(([t, s]) => [new Date(t).toISOString(), s]);
+  }
+
   async function fetchHistory(ids, startIso, endIso) {
     const start = Date.parse(startIso), end = Date.parse(endIso);
     const out = {};
     for (const id of ids) {
       const base = (historyData?.series[id] || []).map(([t, s]) => [new Date(Date.parse(t) + shift).toISOString(), s]);
-      const all = [...base, ...(log.get(id) || [])];
+      const all = [...routineRows(id, Date.now() - 86400000), ...base, ...(log.get(id) || [])].sort((a, b) => Date.parse(a[0]) - Date.parse(b[0]));
       const before = all.filter(([t]) => Date.parse(t) < start).pop();
       const rows = all.filter(([t]) => { const v = Date.parse(t); return v >= start && v <= end; });
       if (before) rows.unshift([new Date(start).toISOString(), before[1]]);
