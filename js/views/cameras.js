@@ -14,7 +14,8 @@ import { h, toast, relTime, isAvailable } from '../util.js';
 import { icon } from '../icons.js';
 import { card, toggle } from '../components.js';
 import { loadData, saveData, cachedData } from '../appdata.js';
-import { camNotifyOn, setCamNotify, detections } from '../camera-notify.js';
+import { camNotifyOn, setCamNotify, detections, trackingSwitch } from '../camera-notify.js';
+import { motionConnect } from './camera-notify-ui.js';
 
 const KEY = 'cameras';
 const DIR = '/media/evra-kamera';
@@ -35,11 +36,36 @@ const textOf = (id) => {
 
 // One entry per camera device. Some integrations give a camera two streams (HD and SD): the small
 // one is watched (less work for the Pi), the big one recorded.
+// Devices that are the same camera seen by another integration: ONVIF (added for the motion events
+// TP-Link doesn't pass on) shares the camera's network (MAC) address, or was linked when Evra added it.
+const macsOf = (d) => (d?.connections || []).filter((c) => c[0] === 'mac').map((c) => String(c[1]).toLowerCase());
+function twinDevices(device, slug) {
+  if (!device) return [];
+  const macs = macsOf(device);
+  const link = (cachedData('camLinks') || {})[slug];
+  return [...store.devices.values()].filter((d) => d.id !== device.id
+    && (macsOf(d).some((m) => macs.includes(m)) || (link && (d.config_entries || []).includes(link))));
+}
+// The camera's own picture comes from its main integration; an ONVIF copy of it is left out
+// (otherwise the same camera would show twice, and its recordings folder could change).
+function extraCopy(entityId) {
+  const e = store.entities.get(entityId);
+  if (e?.platform !== 'onvif') return false;
+  if (Object.values(cachedData('camLinks') || {}).includes(e.config_entry_id)) return true;
+  const dev = store.devices.get(e.device_id);
+  const near = new Set([e.device_id, ...[...store.devices.values()].filter((d) => macsOf(d).some((m) => macsOf(dev).includes(m))).map((d) => d.id)]);
+  return store.all('camera').some((s) => {
+    const o = store.entities.get(s.entity_id);
+    return o && o.platform !== 'onvif' && near.has(o.device_id) && !o.disabled_by;
+  });
+}
+
 export function cameraList() {
   const byDevice = new Map();
   for (const s of store.all('camera')) {
     const e = store.entities.get(s.entity_id);
     if (e?.disabled_by || e?.hidden_by) continue;
+    if (extraCopy(s.entity_id)) continue;
     const key = e?.device_id || s.entity_id;
     if (!byDevice.has(key)) byDevice.set(key, []);
     byDevice.get(key).push(s.entity_id);
@@ -49,14 +75,15 @@ export function cameraList() {
     const pref = (re) => ids.find((i) => re.test(textOf(i))) || ids[0];
     const view = pref(/(^|_)(sd|sub|low|minor)(_|$)/);
     const record = pref(/(^|_)(hd|main|high)(_|$)/);
-    const mineAll = device ? [...store.entities.values()].filter((e) => e.device_id === device.id && !ids.includes(e.entity_id)) : [];
+    // The recordings folder: from the camera's first entity in name order, so it stays the same.
+    const slug = [...ids].sort()[0].split('.')[1];
+    const devIds = device ? new Set([device.id, ...twinDevices(device, slug).map((d) => d.id)]) : new Set();
+    const mineAll = device ? [...store.entities.values()].filter((e) => devIds.has(e.device_id) && !ids.includes(e.entity_id) && !e.entity_id.startsWith('camera.')) : [];
     const others = mineAll.filter((e) => !e.disabled_by).map((e) => e.entity_id);
     // Settings Home Assistant keeps switched off until asked (they can be switched on from Evra).
     const disabled = mineAll.filter((e) => e.disabled_by === 'integration').map((e) => e.entity_id);
     const name = device ? deviceName(device) : store.get(view)?.attributes?.friendly_name || view;
     const area = areaName(entityArea(view));
-    // The recordings folder: from the camera's first entity in name order, so it stays the same.
-    const slug = [...ids].sort()[0].split('.')[1];
     return { key, slug, device, ids, view, record, others, disabled, name, area, ...parts(others) };
   }).sort((a, b) => a.name.localeCompare(b.name, 'tr'));
 }
@@ -533,6 +560,25 @@ function liveCard(cam, cleanup) {
     powerSw = toggle('Kamera açık', (on) => store.call('switch', on ? 'turn_on' : 'turn_off', cam.power));
     cleanup.push(store.watch(cam.power, (s) => powerSw.set(s?.state === 'on', !isAvailable(s))));
   }
+  // Hareket takibi: the camera turns by itself to follow what moves (its own setting).
+  const track = trackingSwitch(cam);
+  let trackSw = null;
+  if (track.on) {
+    trackSw = toggle('Hareket takibi', (on) => store.call('switch', on ? 'turn_on' : 'turn_off', track.on));
+    cleanup.push(store.watch(track.on, (s) => trackSw.set(s?.state === 'on', !isAvailable(s))));
+  }
+  let trackNote = null;
+  if (!track.on && track.hidden && live()) {
+    const b = h('button', { type: 'button', class: 'btn ghost small' }, 'Hareket takibini göster');
+    b.addEventListener('click', async () => {
+      b.disabled = true;
+      try { await store.backend.enableEntities([track.hidden]); toast('Hareket takibi birkaç saniye içinde burada görünür'); setTimeout(() => window.dispatchEvent(new HashChangeEvent('hashchange')), 6000); } catch (e) { toast(`Açılamadı (yönetici girişi gerekir): ${e.message}`, 'error'); b.disabled = false; }
+    });
+    trackNote = b;
+  } else if (!track.on && hasPtz) {
+    trackNote = h('details', { class: 'cam-track-help' }, h('summary', null, 'Hareket takibi'),
+      h('p', { class: 'muted small' }, 'Home Assistant bu kameranın hareket takibi ayarını göstermiyor. Kameranın kendi ayarıdır; Tapo uygulaması → kamera → ⚙ Ayarlar → “Hareket takibi” (Motion Tracking) → açık. Açıkken kamera hareket eden şeyi kendisi döner izler; Evra’daki oklar yine çalışır. Not: takip sırasında kamera başka yere bakabilir, kayıt ve bildirimler etkilenmez.'));
+  }
   const motionLine = h('p', { class: 'muted small cam-motion' });
   if (cam.motion.length) {
     cleanup.push(store.watch(cam.motion, (...ss) => {
@@ -563,9 +609,11 @@ function liveCard(cam, cleanup) {
       h('div', { class: 'cam-actions' },
         presetSel,
         h('div', { class: 'cam-btns' }, photoBtn, recBtn),
-        powerSw || privSw ? h('div', { class: 'cam-btns' },
+        powerSw || privSw || trackSw ? h('div', { class: 'cam-btns' },
           powerSw ? h('label', { class: 'mini-toggle' }, powerSw, h('span', null, 'Kamera açık')) : null,
-          privSw ? h('label', { class: 'mini-toggle' }, privSw, h('span', null, 'Gizlilik modu')) : null) : null,
+          privSw ? h('label', { class: 'mini-toggle' }, privSw, h('span', null, 'Gizlilik modu')) : null,
+          trackSw ? h('label', { class: 'mini-toggle' }, trackSw, h('span', null, 'Hareket takibi')) : null) : null,
+        trackNote,
         motionLine,
         !hasPtz && live() ? h('p', { class: 'muted small' }, 'Bu kameranın döndürme düğmeleri Home Assistant’ta görünmüyor (sabit kamera ya da entegrasyon vermiyor).') : null)));
 }
@@ -578,7 +626,7 @@ function recordNow(cam, secs) {
 
 const SKIP_DOMAINS = new Set(['update', 'event', 'image', 'media_player', 'camera']);
 function controlsCard(cam, cleanup) {
-  const used = new Set([...Object.values(cam.ptz), cam.preset, cam.privacy, cam.power, ...cam.motion].filter(Boolean));
+  const used = new Set([...Object.values(cam.ptz), cam.preset, cam.privacy, cam.power, trackingSwitch(cam).on, ...cam.motion].filter(Boolean));
   const ids = cam.others.filter((i) => !used.has(i) && !SKIP_DOMAINS.has(domainOf(i)) && store.get(i));
   const main = ids.filter((i) => store.entities.get(i)?.entity_category !== 'diagnostic');
   const tech = ids.filter((i) => store.entities.get(i)?.entity_category === 'diagnostic');
@@ -676,7 +724,7 @@ function autoRows(cam, cleanup) {
       ] }],
     }));
   }
-  if (!rows.length) rows.push(h('p', { class: 'muted small' }, 'Bu kamerada hareket sensörü ya da açma/kapama anahtarı yok.'));
+  if (!detections(cam).length) rows.unshift(h('p', { class: 'muted small' }, 'Hareket olayları bağlı değil, bu yüzden hareketle bildirim ve kayıt kurulamıyor. Aşağıdaki Kayıt kartında “Hareket algılamayı bağla” ile bir kez bağlayın.'));
   return rows;
 }
 
@@ -795,7 +843,7 @@ function recordCard(cam, cleanup) {
   const hint = h('p', { class: 'muted small' });
   const sw = toggle('Hareket olunca Ana Sistem’e kaydet', async (on) => {
     if (!live()) { toast('Örnek evde kayıt yapılmaz'); throw new Error('demo'); }
-    if (!cam.motion.length) { toast('Bu kameranın hareket sensörü yok: Kamera ayarlarında “Hareket algılama”yı açın.', 'error'); throw new Error('no motion'); }
+    if (!cam.motion.length) { toast('Önce aşağıdan “Hareket algılamayı bağla” ile kameranın hareket olaylarını bağlayın.', 'error'); throw new Error('no motion'); }
     try {
       await setMotionRecording(cam, on, settings().clipSecs);
       toast(on ? 'Hareket kaydı açıldı' : 'Hareket kaydı kapatıldı');
@@ -832,6 +880,7 @@ function recordCard(cam, cleanup) {
       h('div', { class: 'cam-row' }, h('span', { class: 'cam-row-label' }, 'Hareket olunca kaydet'), sw),
       h('div', { class: 'cam-row' }, h('span', { class: 'cam-row-label' }, 'Kayıt uzunluğu'), secsSel),
       h('div', { class: 'cam-row' }, h('span', { class: 'cam-row-label' }, 'Kayıtları tut'), daysSel)),
+    !cam.motion.length && live() ? motionConnect(cam) : null,
     disk, hint,
     h('details', { class: 'cam-tech' }, h('summary', null, '7/24 kayıt ve yapay zekâ ile insan algılama'),
       h('p', { class: 'muted small' }, 'Kesintisiz kayıt için Ana Sistem’e Frigate eklentisi kurulur: görüntüyü sürekli SSD’ye yazar, eski kayıtları kendisi siler, insan/araç/hayvanı ayırt eder. Frigate kuruluysa kayıtları aşağıda “Frigate” düğmesiyle açılır. Kurulumu KURULUM.md’de “Kamera” bölümünde.')));

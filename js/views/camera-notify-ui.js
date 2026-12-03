@@ -8,10 +8,71 @@ import { card, toggle } from '../components.js';
 import { cameraList } from './cameras.js';
 import {
   detections, camNotifySettings, saveCamNotifySettings, loadCamNotify, camNotifyOn, setCamNotify, testCamNotify,
-  richPush, WHEN, COOLDOWNS, DAYS,
+  richPush, WHEN, COOLDOWNS, DAYS, connectOnvif, motionSetting,
 } from '../camera-notify.js';
 
 const live = () => store.backend?.mode === 'live';
+
+// After a new integration is added, its sensors arrive with the registry update: draw the page again then.
+function redrawSoon() {
+  let done = false;
+  const go = () => { if (done) return; done = true; off?.(); window.dispatchEvent(new HashChangeEvent('hashchange')); };
+  let t = 0;
+  const off = store.onRegistry?.(() => { clearTimeout(t); t = setTimeout(go, 2500); });
+  setTimeout(go, 12000);
+}
+
+/**
+ * "Hareket algılamayı bağla": for a camera whose integration passes on no motion event (Tapo through
+ * TP-Link). Asks the camera's IP and its camera account, then adds ONVIF for it (js/camera-notify.js).
+ * Also used on Kameralar (recording card).
+ */
+export function motionConnect(cam) {
+  const setting = motionSetting(cam);
+  const settingOn = setting && store.get(setting)?.state === 'on';
+  const field = (label, attrs) => {
+    const inp = h('input', { class: 'input', ...attrs });
+    return [h('label', { class: 'field' }, h('span', null, label), inp), inp];
+  };
+  const [hostF, host] = field('Kameranın IP adresi', { type: 'text', inputmode: 'decimal', placeholder: '192.168.1.50', autocomplete: 'off' });
+  const [userF, user] = field('Kamera hesabı kullanıcı adı', { type: 'text', autocomplete: 'off', autocapitalize: 'off' });
+  const [passF, pass] = field('Kamera hesabı şifresi', { type: 'password', autocomplete: 'new-password' });
+  const [portF, port] = field('Port', { type: 'number', value: '2020', min: 1, max: 65535 });
+  portF.classList.add('cn-port');
+  const btn = h('button', { class: 'btn primary small', type: 'submit' }, icon('plus', 16), 'Hareket algılamayı bağla');
+  const msg = h('p', { class: 'small cn-msg', role: 'status', hidden: true });
+  const form = h('form', { class: 'cn-onvif' },
+    h('div', { class: 'cn-onvif-grid' }, hostF, portF, userF, passF), btn, msg);
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!/^[\w.-]+$/.test(host.value.trim())) { host.focus(); toast('Kameranın IP adresini yazın', 'error'); return; }
+    if (!user.value.trim() || !pass.value) { (user.value.trim() ? pass : user).focus(); toast('Kamera hesabının kullanıcı adını ve şifresini yazın', 'error'); return; }
+    btn.disabled = true;
+    msg.hidden = false; msg.className = 'small cn-msg'; msg.textContent = 'Kameraya bağlanılıyor… (20 saniye kadar sürebilir)';
+    try {
+      await connectOnvif(cam, { host: host.value.trim(), port: port.value, username: user.value.trim(), password: pass.value });
+      pass.value = '';
+      msg.className = 'small cn-msg ok';
+      msg.textContent = 'Bağlandı. Hareket sensörleri birkaç saniye içinde burada görünür.';
+      toast(`${cam.name}: hareket algılama bağlandı`);
+      redrawSoon();
+    } catch (err) {
+      msg.className = 'small cn-msg bad';
+      msg.textContent = `Bağlanamadı: ${err.message}`;
+    } finally { btn.disabled = false; }
+  });
+  return h('div', { class: 'cn-connect' },
+    h('p', { class: 'small' }, settingOn
+      ? 'Kameranın “Hareket algılama” ayarı açık, ama Home Assistant’ın TP-Link bağlantısı hareket olayını Evra’ya iletmiyor. Kamera bunu ONVIF ile de bildiriyor; bir kez bağlayın:'
+      : 'Home Assistant bu kameradan hareket olayı almıyor. Kamera bunu ONVIF ile bildirebilir; bir kez bağlayın:'),
+    h('ol', { class: 'cam-steps small' },
+      h('li', null, 'Tapo uygulaması → kamera → ⚙ Ayarlar → Gelişmiş ayarlar → “Kamera hesabı”: kullanıcı adı ve şifre belirleyin (Tapo hesabınız değil; kameraya Home Assistant’ta eklerken kullandığınızla aynı olabilir).'),
+      h('li', null, 'IP adresi: Tapo uygulaması → kamera → ⚙ → Cihaz bilgisi (ya da modemin bağlı cihazlar listesi). Modemde bu IP’yi sabitleyin.'),
+      h('li', null, 'Aşağıya girip “Hareket algılamayı bağla”ya basın. Bilgiler yalnızca evinizin Ana Sistemi’ne kaydedilir.')),
+    form,
+    live() ? null : h('p', { class: 'muted small' }, 'Örnek evde bağlantı kurulmaz.'),
+    setting && !settingOn ? h('p', { class: 'muted small' }, 'Not: kameranın “Hareket algılama” ayarı kapalı; Kameralar → Kamera ayarları’ndan açın.') : null);
+}
 
 function select(label, options, value, onChange) {
   const el = h('select', { class: 'select', 'aria-label': label },
@@ -62,7 +123,7 @@ function cameraCard(cam, cleanup, rich) {
   const drawStatus = () => {
     const on = camNotifyOn(cam);
     master.set(on, !live() || !dets.length);
-    status.textContent = !dets.length ? 'Bu kamerada algılama sensörü yok'
+    status.textContent = !dets.length ? 'Önce hareket algılamayı bağlayın'
       : on ? 'Açık: Evra kapalıyken de gelir' : 'Kapalı';
   };
   drawStatus();
@@ -74,7 +135,7 @@ function cameraCard(cam, cleanup, rich) {
 
   function draw() {
     if (!dets.length) {
-      body.replaceChildren(h('p', { class: 'muted small' }, 'Home Assistant bu kamerada hareket/insan algılama sensörü göstermiyor. Kameralar → Kamera ayarları’nda “Hareket algılama”yı açın; gerekirse “… ayar daha göster”e basın.'));
+      body.replaceChildren(motionConnect(cam));
       return;
     }
     const kinds = h('div', { class: 'cn-chips' }, ...dets.map((d) => chip(d.kind, s.kinds.includes(d.id), (on) => {
@@ -129,7 +190,7 @@ function cameraCard(cam, cleanup, rich) {
   return card({ title: cam.name, iconName: 'camera', className: 'cn-card', extra: master },
     h('p', { class: 'cn-status' }, cam.area ? h('span', null, `${cam.area} · `) : null, status),
     body,
-    h('div', { class: 'btn-row' }, testBtn, h('a', { class: 'btn ghost small', href: `#/cameras/${encodeURIComponent(cam.view)}` }, icon('camera', 16), 'Kameraya git')));
+    h('div', { class: 'btn-row' }, dets.length ? testBtn : null, h('a', { class: 'btn ghost small', href: `#/cameras/${encodeURIComponent(cam.view)}` }, icon('camera', 16), 'Kameraya git')));
 }
 
 // The Tapo app keeps sending its own notifications to the phones that have it; only the Tapo app can stop them.

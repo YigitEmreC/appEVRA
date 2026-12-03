@@ -2776,3 +2776,17 @@ button.support-opt { font: inherit; text-align: left; cursor: pointer; width: 10
 .cn-time { width: 8.5rem; }
 .cn-warn { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--warn) 12%, var(--card)); color: var(--text); }
 .cn-warn .icon { flex: none; color: var(--warn); margin-top: 2px; }
+
+.cn-connect { display: grid; gap: 10px; padding: 12px 14px; border-radius: 14px; background: color-mix(in srgb, var(--accent) 8%, var(--card)); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); }
+.cn-connect > p { margin: 0; }
+.cn-connect .cam-steps { margin: 0; }
+.cn-onvif { display: grid; gap: 10px; }
+.cn-onvif-grid { display: grid; grid-template-columns: minmax(0, 1fr) 6rem; gap: 10px; }
+.cn-onvif-grid .field:nth-child(3), .cn-onvif-grid .field:nth-child(4) { grid-column: span 1; }
+.cn-onvif-grid .field:nth-child(3) { grid-column: 1 / -1; }
+.cn-onvif-grid .field:nth-child(4) { grid-column: 1 / -1; }
+.cn-onvif .btn { justify-self: start; }
+.cn-msg { margin: 0; color: var(--muted); }
+.cn-msg.ok { color: var(--ok); }
+.cn-msg.bad { color: var(--danger); }
+.cam-track-help summary { cursor: pointer; font-size: 13px; color: var(--muted); }

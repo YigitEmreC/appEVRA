@@ -204,3 +204,59 @@ export async function testCamNotify(cam) {
   }
   return true;
 }
+
+// ---- motion events through ONVIF ----
+// Home Assistant's TP-Link integration has the camera's "Motion detection" switch but passes on no
+// motion event, so there is nothing to start a notification or a recording. The camera tells the
+// same thing over ONVIF (Tapo: port 2020, the "Camera account" made in the Tapo app), so Evra adds
+// Home Assistant's ONVIF integration for it. Its device shares the camera's network address, so its
+// motion sensors join the camera (cameraList); the entry is also remembered per camera (camLinks).
+
+const ONVIF_ERRORS = {
+  auth_failed: 'Kullanıcı adı ya da şifre yanlış. Tapo uygulamasındaki “Kamera hesabı”nın bilgilerini girin (Tapo hesabınızın değil).',
+  no_onvif_service: 'Bu adreste ONVIF yanıt vermiyor. IP adresini ve portu (Tapo: 2020) kontrol edin.',
+  onvif_error: 'Kamera yanıt vermedi. Kamera açık ve aynı ağda mı?',
+  cannot_connect: 'Kameraya bağlanılamadı. IP adresini kontrol edin.',
+  no_h264: 'Kamera H.264 görüntü vermiyor; ONVIF eklenemedi.',
+  no_mac: 'Kamera ağ adresini (MAC) bildirmedi; ONVIF eklenemedi.',
+};
+
+/** Adds Home Assistant's ONVIF integration for this camera. Resolves to the new entry id (or null if it was there already). */
+export async function connectOnvif(cam, { host, port = 2020, username, password }) {
+  if (!live()) throw new Error('Örnek evde bağlantı kurulmaz');
+  const b = store.backend;
+  let step = await b.flowStart('onvif');
+  const flowId = step.flow_id;
+  try {
+    if (step.type === 'form' && step.step_id === 'user') step = await b.flowSubmit(flowId, { auto: false });
+    if (step.type === 'form' && step.step_id === 'configure') step = await b.flowSubmit(flowId, { host, port: Number(port) || 2020, username, password });
+    if (step.type === 'create_entry') {
+      const entryId = step.result?.entry_id || (typeof step.result === 'string' ? step.result : null);
+      if (entryId) {
+        const links = { ...(cachedData('camLinks') || {}), [cam.slug]: entryId };
+        await saveData('camLinks', links).catch(() => {});
+      }
+      return entryId;
+    }
+    if (step.type === 'abort') {
+      if (step.reason === 'already_configured') return null;
+      throw new Error(ONVIF_ERRORS[step.reason] || step.reason);
+    }
+    const err = Object.values(step.errors || {})[0];
+    throw new Error(ONVIF_ERRORS[err] || err || `beklenmeyen adım (${step.step_id || step.type})`);
+  } catch (e) {
+    if (step?.type === 'form') b.flowAbort(flowId);
+    throw e;
+  }
+}
+
+/** The camera's "Motion detection" setting (switch), if it has one. */
+export function motionSetting(cam) {
+  return cam.others.find((id) => id.startsWith('switch.') && /motion_?detection|motion$/.test(id) && !/track/.test(id)) || null;
+}
+
+/** The camera's own motion tracking switch ("Hareket takibi"), on or among the ones Home Assistant keeps off. */
+export function trackingSwitch(cam) {
+  const re = /auto_?track|motion_?track|tracking|target_?track/;
+  return { on: cam.others.find((id) => id.startsWith('switch.') && re.test(id)) || null, hidden: cam.disabled.find((id) => id.startsWith('switch.') && re.test(id)) || null };
+}
