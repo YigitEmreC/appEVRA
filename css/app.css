@@ -2758,3 +2758,21 @@ button.support-opt { font: inherit; text-align: left; cursor: pointer; width: 10
 .cam-warn { color: var(--warn); font-size: 12px; font-weight: 600; }
 .cam-warn[hidden] { display: none; }
 .cam-row-num .cam-range { flex-wrap: wrap; justify-content: flex-end; }
+
+/* ===== Bildirimler: tabs, and Kameralar (js/views/camera-notify-ui.js) ===== */
+.notify-tabs { margin-bottom: 4px; width: fit-content; justify-self: start; align-self: flex-start; margin-right: auto; }
+.segmented a { padding: 8px 16px; border-radius: 10px; font-weight: 650; font-size: 13px; color: var(--muted); text-decoration: none; transition: background 0.2s, color 0.2s; }
+.segmented a.active { background: var(--card); color: var(--text); box-shadow: var(--shadow); }
+.cn-list { display: grid; gap: inherit; }
+.cn-card .card-extra { margin-left: auto; }
+.cn-status { margin: -4px 0 8px; font-size: 13px; color: var(--muted); }
+.cn-body { display: grid; gap: 12px; }
+.cn-block { display: grid; gap: 8px; }
+.cn-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.cn-chip { border: 1px solid var(--line); background: var(--card-2); color: var(--muted); padding: 7px 13px; border-radius: 999px; font-weight: 650; font-size: 13px; cursor: pointer; transition: background 0.2s, color 0.2s, border-color 0.2s; }
+.cn-chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.cn-chip.on::before { content: '✓ '; }
+.cn-hours { display: flex; align-items: center; gap: 8px; }
+.cn-time { width: 8.5rem; }
+.cn-warn { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--warn) 12%, var(--card)); color: var(--text); }
+.cn-warn .icon { flex: none; color: var(--warn); margin-top: 2px; }

@@ -55,7 +55,7 @@ const VIEWS = [
   { id: 'settings', label: 'Ayarlar', icon: 'gear', render: renderSettings, title: 'Ayarlar' },
   // Reached from Settings, not shown in the navigation.
 ];
-const SUBTITLES = { 'devices/add': 'Cihaz ekle', 'devices/room': 'Oda', 'scenes/new': 'Yeni sahne', 'scenes/edit': 'Sahneyi düzenle', 'remotes/new': 'Kumanda ekle', 'automations/new': 'Yeni otomasyon', 'automations/edit': 'Otomasyonu düzenle' };
+const SUBTITLES = { 'devices/add': 'Cihaz ekle', 'devices/room': 'Oda', 'scenes/new': 'Yeni sahne', 'scenes/edit': 'Sahneyi düzenle', 'remotes/new': 'Kumanda ekle', 'automations/new': 'Yeni otomasyon', 'automations/edit': 'Otomasyonu düzenle', 'notifications/cameras': 'Kamera bildirimleri' };
 
 // ---- theme and developer mode ------------------------------------------------
 

@@ -3,6 +3,8 @@
 //   2. Add Evra to the home screen (iPhone needs it for notifications; Android installs it as an app).
 //   3. Smart alerts (js/home-care.js): the home tells you about things by itself.
 //   4. Scenes and automations: a notification when one of them runs (js/notify-links.js).
+// A second tab, Kameralar (#/notifications/cameras), sets each camera's notifications in detail
+// (js/views/camera-notify-ui.js).
 // The automation editor's "Bildirim gönder" step and the scene editor's notification switch
 // do the same from where a scene or automation is made.
 
@@ -13,6 +15,7 @@ import { card, toggle } from '../components.js';
 import { pushState, enablePush, disablePush, showHere, pushEntities, waitForPushEntity } from '../push.js';
 import { alertsCard, refreshAlerts } from '../home-care.js';
 import { SCENES, saveScene, loadScenes } from '../scenes.js';
+import { renderCameraNotify } from './camera-notify-ui.js';
 import { userAutomations, linkedAutomations, automationLink, setAutomationLink, removeAutomationLink, refreshAutomationLinks, migrateHaAppNotifications } from '../notify-links.js';
 
 // Android / desktop Chrome offers to install the app once; keep the offer for the button below.
@@ -250,12 +253,27 @@ function automationsCard() {
 // app and its list; saving them again once makes them Evra-only (and current).
 let updatedThisVisit = false;
 
-export function renderNotifications(root, cleanup) {
+function tabsBar(current) {
+  const bar = h('div', { class: 'segmented notify-tabs', role: 'tablist' });
+  for (const [k, label, href] of [['general', 'Genel', '#/notifications'], ['cameras', 'Kameralar', '#/notifications/cameras']]) {
+    const a = h('a', { href, role: 'tab', class: k === current ? 'active' : '', 'aria-selected': String(k === current) }, label);
+    bar.append(a);
+  }
+  return bar;
+}
+
+export function renderNotifications(root, cleanup, { params = [] } = {}) {
   if (!updatedThisVisit && store.backend?.mode === 'live') {
     updatedThisVisit = true;
     setTimeout(() => { refreshAlerts(); refreshAutomationLinks(); migrateHaAppNotifications(); }, 2000);
   }
+  if (params[0] === 'cameras') {
+    root.replaceChildren(tabsBar('cameras'));
+    renderCameraNotify(root, cleanup);
+    return;
+  }
   root.replaceChildren(
+    tabsBar('general'),
     deviceNotifyCard(cleanup),
     installCard(),
     alertsCard(),

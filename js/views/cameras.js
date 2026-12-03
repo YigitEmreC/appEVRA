@@ -14,7 +14,7 @@ import { h, toast, relTime, isAvailable } from '../util.js';
 import { icon } from '../icons.js';
 import { card, toggle } from '../components.js';
 import { loadData, saveData, cachedData } from '../appdata.js';
-import { notifyActions } from '../notify-links.js';
+import { camNotifyOn, setCamNotify, detections } from '../camera-notify.js';
 
 const KEY = 'cameras';
 const DIR = '/media/evra-kamera';
@@ -644,16 +644,18 @@ function autoRows(cam, cleanup) {
     cleanup.push(() => clearInterval(t));
     rows.push(h('div', { class: 'cam-row' }, h('span', { class: 'cam-row-label' }, label, h('small', { class: 'muted cam-row-hint' }, hint)), sw));
   };
-  const off = [cam.privacy ? { condition: 'state', entity_id: cam.privacy, state: 'off' } : null, cam.power ? { condition: 'state', entity_id: cam.power, state: 'on' } : null].filter(Boolean);
-  if (cam.motion.length) {
-    autoToggle(`evra_cam_notify_${cam.slug}`, 'Hareket olunca bildirim gönder', 'Telefonlara “hareket görüldü” bildirimi; en fazla 2 dakikada bir.', () => ({
-      alias: `Evra · ${cam.name}: hareket bildirimi`,
-      description: 'Evra Kameralar: hareket görülünce bildirim gönderir. Evra uygulamasından açılıp kapatılır.',
-      mode: 'single',
-      triggers: [{ trigger: 'state', entity_id: cam.motion, to: 'on' }],
-      conditions: off,
-      actions: [...notifyActions(cam.name, `${cam.area ? `${cam.area}: ` : ''}hareket görüldü.`), { delay: { minutes: 2 } }],
-    }));
+  if (detections(cam).length) {
+    // Made from the detailed settings in Bildirimler → Kameralar (js/camera-notify.js).
+    const label = 'Algılayınca bildirim gönder';
+    const nsw = toggle(label, async (on) => {
+      if (!live()) { toast('Örnek evde otomasyon kurulmaz'); throw new Error('demo'); }
+      try { await setCamNotify(cam, on); toast(on ? `${label}: açıldı` : `${label}: kapatıldı`); } catch (e) { toast(`Olmadı: ${e.message}`, 'error'); throw e; }
+    });
+    nsw.set(camNotifyOn(cam), !live());
+    const t = setInterval(() => { if (document.activeElement !== nsw) nsw.set(camNotifyOn(cam), !live()); }, 5000);
+    cleanup.push(() => clearInterval(t));
+    rows.push(h('div', { class: 'cam-row' }, h('span', { class: 'cam-row-label' }, label,
+      h('small', { class: 'muted cam-row-hint' }, 'Ne zaman, neler, ne sıklıkla: ', h('a', { href: '#/notifications/cameras' }, 'Bildirimler → Kameralar'))), nsw));
   }
   const sw = cam.privacy || cam.power;
   if (sw) {
