@@ -111,7 +111,7 @@ export async function setting(id, dom, service, data, back) {
     if (NO_ANSWER.test(e.message) && sleepy(devId)) {
       retryWhenAwake(id, devId, call, back);
       toast('Sensör pille çalışıyor ve şu an uykuda; ayar uyandığında gönderilecek. Hemen olsun isterseniz sensörün düğmesine bir kez basın.');
-      return;
+      return 'queued';
     }
     toast(/yanıt vermedi/.test(e.message) ? 'Cihaz bir dakikadır yanıt vermiyor; açık ve bağlı mı?' : `Ayar değişmedi: ${e.message}`, 'error');
     back?.(store.get(id));
@@ -185,7 +185,7 @@ function deviceRow(id, d, cleanup) {
   const b = h('button', { type: 'button', class: 'btn small' }, restart ? 'Çalıştır' : 'Bas');
   b.addEventListener('click', () => {
     if (restart && !confirm(`${deviceName(d)} yeniden başlasın mı? Birkaç saniye çalışmaz.`)) return;
-    store.press(id).then(() => toast(`${label}: tamam`)).catch(() => {});
+    setting(id, 'button', 'press', {}).then((r) => { if (r !== 'queued') toast(`${label}: tamam`); }).catch(() => {});
   });
   return h('div', { class: 'cam-row' }, h('span', { class: 'cam-row-label' }, label), b);
 }
