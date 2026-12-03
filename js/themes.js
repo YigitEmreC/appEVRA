@@ -31,6 +31,12 @@ export const EFFECTS = [
   { id: 'moon', name: 'Ay' },
   { id: 'gulls', name: 'Martılar' },
   { id: 'dusk', name: 'Gün batımı ışıltısı' },
+  { id: 'cappadocia', name: 'Kapadokya' },
+  { id: 'balloons', name: 'Balonlar' },
+  { id: 'lighthouse', name: 'Deniz feneri' },
+  { id: 'rain', name: 'Yağmur' },
+  { id: 'bokeh', name: 'Şehir ışıkları' },
+  { id: 'cabin', name: 'Orman evi' },
 ];
 
 // Ready-made mixes. "night" is the Evra website's night background.
@@ -56,6 +62,14 @@ export const PRESETS = {
   deco: ['glow', 'draw', 'stars'],
   ukiyoe: ['glow', 'waves', 'moon'],
   neon: ['glow', 'lines', 'orbs'],
+  kapadokya: ['dusk', 'balloons', 'cappadocia'],
+  kapadokyagece: ['glow', 'stars', 'balloons', 'cappadocia'],
+  fener: ['glow', 'stars', 'lighthouse'],
+  firtina: ['rain', 'lighthouse'],
+  yagmur: ['bokeh', 'rain'],
+  kafe: ['glow', 'bokeh', 'rain'],
+  kulube: ['glow', 'stars', 'moon', 'fireflies', 'cabin'],
+  kulubekar: ['glow', 'snow', 'cabin'],
 };
 
 // ---- themes ------------------------------------------------------------------------
@@ -185,6 +199,55 @@ export const PALETTES = [
     dark: { bg: '#05080F', card: '#0D1220', card2: '#151B2E', card3: '#1F2740', muted: '#9AA8C4', line: 'rgb(31 242 217 / 0.12)', lineStrong: 'rgb(255 61 158 / 0.28)' },
     light: { bg: '#F1FCFC', card: '#ffffff', card2: '#E0F4F5', card3: '#C8EEF0', accent: '#B0127A', text: '#0A1420', muted: '#4F6070' },
   },
+  // Illustrated scenes, two colour variants each (FAMILIES below).
+  {
+    id: 'kapadokya', name: 'Kapadokya şafağı', motion: 'kapadokya', m: ['#ff9a62', '#ff6f91', '#ffd27a'], btn: '#FF9A62',
+    p: pastels('#FFA77F', '#FFC98A', '#E39BC0', '#B9D08F', '#F6D4C4', '#F8E6D2', '#EDBFB4', '#F0D6CC', '#FFF4EC', '#FBEAE2'),
+    dark: { bg: '#1E1220', card: '#2A1A2C', card2: '#36223A', card3: '#462D4B', muted: '#CDAFC4' },
+    light: { bg: '#FFF3EA', card: '#FFFCF9', card2: '#F9E4D6', card3: '#F2CDB8', accent: '#B14A2A', text: '#3A1A14', muted: '#8A6355' },
+  },
+  {
+    id: 'kapadokyagece', name: 'Kapadokya gecesi', motion: 'kapadokyagece', m: ['#ffb35c', '#8a7cff', '#ffe29a'], btn: '#FFB35C',
+    p: pastels('#9FA4FF', '#FFC27A', '#C59BFF', '#8FD6B8', '#CBCDF2', '#E8DCF5', '#B8B6EA', '#D0CFEE', '#F1F0FF', '#E7E6FA'),
+    dark: { bg: '#0D0F24', card: '#171A36', card2: '#202447', card3: '#2B305A', muted: '#A7AAD3' },
+    light: { bg: '#F1F0FF', card: '#ffffff', card2: '#E5E3FA', card3: '#CFCCF2', accent: '#4A3FB0', text: '#16143A', muted: '#5D5A88' },
+  },
+  {
+    id: 'fener', name: 'Deniz feneri', motion: 'fener', m: ['#ffe08a', '#3aa0ff', '#8ff0ff'], btn: '#FFE08A',
+    p: pastels('#7FC4FF', '#8FF0FF', '#A3B4FF', '#6FDCC0', '#C2DCF2', '#D2F2EE', '#ADCBEA', '#C7DBEE', '#EDF6FD', '#E2F0FA'),
+    dark: { bg: '#06121F', card: '#0D1F33', card2: '#142B45', card3: '#1C3858', muted: '#94AECA' },
+    light: { bg: '#EDF6FD', card: '#ffffff', card2: '#DEECF8', card3: '#C2DCF2', accent: '#1A5E9A', text: '#0A2238', muted: '#4C6A86' },
+  },
+  {
+    id: 'firtina', name: 'Fırtına', motion: 'firtina', m: ['#fff2b0', '#6f8fb8', '#b8d8ff'], btn: '#E8E2B8',
+    p: pastels('#9DB4D6', '#B8D8FF', '#A9A9D6', '#8CC7B5', '#CBD5E3', '#DCE6EE', '#BCC6D8', '#D0D7E2', '#F0F3F7', '#E5EAF0'),
+    dark: { bg: '#0A0F16', card: '#131A24', card2: '#1B2431', card3: '#253040', muted: '#9FAABB' },
+    light: { bg: '#F0F3F7', card: '#ffffff', card2: '#E3E8EF', card3: '#CBD5E3', accent: '#2F4E73', text: '#111A26', muted: '#56637A' },
+  },
+  {
+    id: 'yagmur', name: 'Yağmurlu şehir', motion: 'yagmur', m: ['#ff5fa2', '#4fc3ff', '#ffd166'], btn: '#FF7AB0',
+    p: pastels('#FF8FBE', '#7FD3FF', '#B49BFF', '#7FE0C0', '#F3C7DA', '#CDEBF6', '#E0B8E0', '#DCCDE8', '#FDF1F7', '#EEF4FB'),
+    dark: { bg: '#0B0E1A', card: '#141829', card2: '#1C2238', card3: '#262D48', muted: '#A6AECB' },
+    light: { bg: '#F4F2FA', card: '#ffffff', card2: '#E8E5F4', card3: '#D3CFEA', accent: '#B0306E', text: '#1A1430', muted: '#625C80' },
+  },
+  {
+    id: 'kafe', name: 'Yağmurlu kafe', motion: 'kafe', m: ['#ffb25c', '#ff7a45', '#ffe0a3'], btn: '#FFB25C',
+    p: pastels('#FFBE85', '#FFD9A0', '#E6A58F', '#C9CD8F', '#F3D8C2', '#F7EAD5', '#EAC3AA', '#EED9C8', '#FFF6EC', '#FBEFE3'),
+    dark: { bg: '#1A120C', card: '#261A12', card2: '#33231A', card3: '#432F23', muted: '#CBB09B' },
+    light: { bg: '#FFF6EC', card: '#FFFCF8', card2: '#F7E8D8', card3: '#EED3BA', accent: '#9A4F1C', text: '#33200F', muted: '#836550' },
+  },
+  {
+    id: 'kulube', name: 'Orman evi', motion: 'kulube', m: ['#ffc46b', '#5fd39b', '#ffe7a8'], btn: '#FFC46B',
+    p: pastels('#8FD6A8', '#FFD08A', '#A8C49B', '#6FCFB0', '#CDE6CF', '#E6F2DA', '#BFD8BE', '#D3E4D0', '#F1F8F0', '#E6F1E4'),
+    dark: { bg: '#0A1512', card: '#12221D', card2: '#1A2F28', card3: '#243D34', muted: '#9DBBAE' },
+    light: { bg: '#F1F8F0', card: '#ffffff', card2: '#E2EEE0', card3: '#C9DFC6', accent: '#2E6B47', text: '#10261A', muted: '#53705F' },
+  },
+  {
+    id: 'kulubekar', name: 'Karlı kulübe', motion: 'kulubekar', m: ['#ffd08a', '#9cc8ff', '#ffffff'], btn: '#FFD08A',
+    p: pastels('#A9CBFF', '#FFD9A0', '#B9B5F0', '#9FD9CF', '#D2DFF2', '#EEF2F8', '#C6D0EA', '#D8DFEE', '#F4F7FC', '#E9EFF8'),
+    dark: { bg: '#0C1424', card: '#152036', card2: '#1E2C47', card3: '#283959', muted: '#A4B4D0' },
+    light: { bg: '#F4F7FC', card: '#ffffff', card2: '#E6ECF6', card3: '#CDD8EC', accent: '#2C4F86', text: '#0F1C33', muted: '#53637F' },
+  },
   // Still themes
   {
     id: 'evra', name: 'Evra',
@@ -296,6 +359,10 @@ export const FAMILIES = [
   { id: 'neon', name: 'Neon', ids: ['retro', 'neon'] },
   { id: 'istanbul', name: 'İstanbul', ids: ['bosphorus', 'kizkulesi'] },
   { id: 'winter', name: 'Kış', ids: ['winter'] },
+  { id: 'cappadocia', name: 'Kapadokya', ids: ['kapadokya', 'kapadokyagece'] },
+  { id: 'lighthouse', name: 'Deniz feneri', ids: ['fener', 'firtina'] },
+  { id: 'rain', name: 'Yağmur', ids: ['yagmur', 'kafe'] },
+  { id: 'cabin', name: 'Orman evi', ids: ['kulube', 'kulubekar'] },
   { id: 'plain', name: 'Sade renkler', ids: ['evra', 'ocean', 'forest', 'sunset', 'lavender', 'sakura', 'sand', 'mint', 'graphite', 'midnight'] },
   { id: 'art', name: 'Sanat atölyesi', ids: ['inkwash', 'riso', 'blueprint', 'chalkboard', 'stainedglass'] },
   { id: 'contrast', name: 'Yüksek kontrast', ids: ['contrast'] },

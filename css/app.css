@@ -2854,3 +2854,132 @@ button.support-opt { font: inherit; text-align: left; cursor: pointer; width: 10
 .cam-frame.rot180 .cam-poster { transform: rotate(180deg); }
 .cam-frame.fill .cam-poster { object-fit: cover; }
 .cam-row-sub { padding-left: 18px; border-left: 2px solid rgb(255 255 255 / 0.08); margin-left: 4px; }
+
+/* =========================================================================
+   New scenes (js/sky-scenes2.js): Cappadocia + balloons, lighthouse, rain, cabin.
+   ========================================================================= */
+:root[data-sky~="cappadocia"] .sky-cappadocia,
+:root[data-sky~="balloons"] .sky-balloons,
+:root[data-sky~="lighthouse"] .sky-lighthouse,
+:root[data-sky~="rain"] .sky-rain,
+:root[data-sky~="rain"] .sky-drops,
+:root[data-sky~="bokeh"] .sky-bokeh,
+:root[data-sky~="cabin"] .sky-cabin { display: block; }
+.sky-cappadocia, .sky-lighthouse, .sky-cabin { left: 0; right: 0; bottom: 0; width: 100%; height: clamp(320px, 27.8vw, 52vh); overflow: visible; }
+
+/* Cappadocia: tuff rock in the theme's warm light. */
+.sky-cappadocia {
+  --cp-far: color-mix(in srgb, var(--m1) 26%, color-mix(in srgb, var(--bg) 70%, #fff));
+  --cp-far2: color-mix(in srgb, var(--m2) 14%, color-mix(in srgb, var(--bg) 80%, #fff));
+  --cp-mid: color-mix(in srgb, var(--m1) 22%, color-mix(in srgb, var(--bg) 62%, #000));
+  --cp-mid2: color-mix(in srgb, var(--bg) 60%, #000);
+  --cp-near: color-mix(in srgb, var(--m1) 14%, color-mix(in srgb, var(--bg) 52%, #000));
+  --cp-near2: color-mix(in srgb, var(--bg) 40%, #000);
+}
+:root[data-sky-tone="light"] .sky-cappadocia {
+  --cp-far: color-mix(in srgb, var(--m1) 24%, var(--bg)); --cp-far2: color-mix(in srgb, var(--m2) 14%, var(--bg));
+  --cp-mid: color-mix(in srgb, var(--accent) 30%, var(--bg)); --cp-mid2: color-mix(in srgb, var(--accent) 24%, var(--bg));
+  --cp-near: color-mix(in srgb, var(--accent) 48%, var(--bg)); --cp-near2: color-mix(in srgb, var(--accent) 40%, var(--bg));
+}
+.cp-midcap { fill: color-mix(in srgb, var(--cp-mid) 80%, #000); }
+.cp-cap { fill: color-mix(in srgb, var(--cp-near) 78%, #000); }
+.cp-cave { fill: color-mix(in srgb, var(--cp-near2) 55%, #000); }
+.cp-lit { fill: color-mix(in srgb, var(--m3) 80%, #fff); filter: drop-shadow(0 0 3px var(--m1)); animation: ist-twinkle calc(4s * var(--sky-slow, 1)) ease-in-out infinite alternate; }
+.cp-sun { animation: cp-breathe calc(10s * var(--sky-slow, 1)) ease-in-out infinite alternate; transform-box: fill-box; transform-origin: center; }
+@keyframes cp-breathe { from { opacity: 0.75; transform: scale(0.96); } to { opacity: 1; transform: scale(1.04); } }
+:root:not([data-sky~="dusk"]) .cp-sun { opacity: 0.35; animation: none; }
+
+/* Balloons rising and drifting; their burners flicker. */
+.sky-balloons { inset: 0 0 18% 0; width: 100%; height: 82%; }
+.bal { animation: bal-float calc(var(--d) * var(--sky-slow, 1)) ease-in-out var(--delay) infinite alternate; }
+@keyframes bal-float { to { transform: translate(var(--dx), var(--dy)); } }
+.bal-stripe { fill: rgb(255 255 255 / 0.22); }
+.bal-rope { stroke: color-mix(in srgb, var(--bg) 40%, #000); stroke-width: 1.2; fill: none; }
+.bal-basket { fill: color-mix(in srgb, #8a5a2b 80%, var(--bg)); }
+.bal-flame { fill: #ffd27a; opacity: 0.3; filter: drop-shadow(0 0 6px #ff9a3d); animation: bal-burn 2.6s ease-in-out var(--delay) infinite; }
+@keyframes bal-burn { 0%, 70%, 100% { opacity: 0.15; } 78%, 90% { opacity: 1; } }
+
+/* Lighthouse: the beam sweeps round, the lantern flashes when it faces you. */
+.sky-lighthouse {
+  --lh-light: #fff1c2;
+  --lh-sea-top: color-mix(in srgb, var(--m2) 24%, color-mix(in srgb, var(--bg) 88%, #fff));
+  --lh-sea-bot: color-mix(in srgb, var(--bg) 55%, #000);
+  --lh-cliff: color-mix(in srgb, var(--bg) 58%, #000); --lh-cliff2: color-mix(in srgb, var(--bg) 40%, #000);
+  --lh-tower: color-mix(in srgb, var(--bg) 30%, #e9eef5); --lh-band: color-mix(in srgb, var(--m2) 30%, #c0392b);
+}
+:root[data-sky-tone="light"] .sky-lighthouse {
+  --lh-light: color-mix(in srgb, var(--m1) 60%, #fff);
+  --lh-sea-top: color-mix(in srgb, var(--m2) 24%, var(--bg)); --lh-sea-bot: color-mix(in srgb, var(--accent) 30%, var(--bg));
+  --lh-cliff: color-mix(in srgb, var(--accent) 50%, var(--bg)); --lh-cliff2: color-mix(in srgb, var(--accent) 62%, var(--bg));
+}
+.lh-far { fill: color-mix(in srgb, var(--lh-cliff) 60%, var(--bg)); opacity: 0.7; }
+.lh-waves path { stroke: color-mix(in srgb, var(--m2) 40%, #fff); stroke-width: 1.2; stroke-linecap: round; animation: ist-drift calc(10s * var(--sky-slow, 1)) ease-in-out infinite alternate; }
+.lh-foam { fill: none; stroke: rgb(255 255 255 / 0.55); stroke-width: 2; stroke-linecap: round; animation: lh-foam calc(4s * var(--sky-slow, 1)) ease-in-out infinite alternate; }
+@keyframes lh-foam { from { opacity: 0.2; } to { opacity: 0.9; } }
+.lh-boat { fill: #ffd27a; animation: ist-twinkle 2s ease-in-out infinite alternate; }
+.lh-tower { fill: var(--lh-tower); }
+.lh-band { fill: var(--lh-band); }
+.lh-gallery { fill: color-mix(in srgb, var(--bg) 50%, #000); }
+.lh-house { fill: color-mix(in srgb, var(--lh-cliff) 70%, #fff); }
+.lh-win { fill: #ffd27a; opacity: 0.85; }
+.lh-lamp { fill: var(--lh-light); }
+.lh-beam { transform-box: view-box; transform-origin: 1250px 132px; animation: lh-sweep calc(9s * var(--sky-slow, 1)) linear infinite; mix-blend-mode: screen; }
+:root[data-sky-tone="light"] .lh-beam { mix-blend-mode: normal; opacity: 0.6; }
+@keyframes lh-sweep { 0% { transform: scaleX(1); } 50% { transform: scaleX(-1); } 100% { transform: scaleX(1); } }
+.lh-glow { transform-box: fill-box; transform-origin: center; animation: lh-flash calc(9s * var(--sky-slow, 1)) linear infinite; }
+@keyframes lh-flash { 0%, 18%, 32%, 68%, 82%, 100% { opacity: 0.45; transform: scale(0.8); } 25%, 75% { opacity: 1; transform: scale(1.5); } }
+
+/* Rain: streaks falling at a slant, drops on the glass, city lights out of focus. */
+.sky-rain, .sky-drops, .sky-bokeh { inset: 0; }
+.sky-rain span { position: absolute; top: -20%; left: var(--x); width: 1.4px; height: var(--l); border-radius: 1px; opacity: var(--o);
+  background: linear-gradient(transparent, color-mix(in srgb, var(--m2) 35%, #fff)); transform: rotate(10deg);
+  animation: rain-fall calc(var(--d) * var(--sky-slow, 1)) linear var(--delay) infinite; }
+@keyframes rain-fall { to { transform: rotate(10deg) translateY(130vh); } }
+.sky-drops span { position: absolute; left: var(--x); top: var(--y); width: var(--s); height: calc(var(--s) * 1.25); border-radius: 50% 50% 50% 50% / 40% 40% 60% 60%;
+  background: radial-gradient(circle at 35% 30%, rgb(255 255 255 / 0.7), rgb(255 255 255 / 0.08) 60%); box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+  animation: drop-run calc(var(--d) * var(--sky-slow, 1)) ease-in var(--delay) infinite; }
+@keyframes drop-run { 0%, 55% { transform: translateY(0); opacity: 0.9; } 95% { transform: translateY(32vh); opacity: 0.6; } 100% { transform: translateY(34vh); opacity: 0; } }
+.sky-bokeh span { position: absolute; left: var(--x); top: var(--y); width: var(--s); height: var(--s); border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--c) 70%, #fff) 0%, var(--c) 45%, transparent 70%); filter: blur(10px); opacity: 0.28;
+  animation: bokeh-pulse calc(var(--d) * var(--sky-slow, 1)) ease-in-out var(--delay) infinite alternate; }
+:root[data-sky-tone="light"] .sky-bokeh span { opacity: 0.18; }
+@keyframes bokeh-pulse { from { opacity: 0.12; transform: scale(0.9); } to { opacity: 0.38; transform: scale(1.08); } }
+
+/* Cabin in the pines: warm windows, smoke from the chimney. */
+.sky-cabin {
+  --cb-hill: color-mix(in srgb, var(--m2) 20%, color-mix(in srgb, var(--bg) 74%, #fff));
+  --cb-hill2: color-mix(in srgb, var(--bg) 80%, #fff);
+  --cb-ground: color-mix(in srgb, var(--m2) 14%, color-mix(in srgb, var(--bg) 60%, #000)); --cb-ground2: color-mix(in srgb, var(--bg) 45%, #000);
+  --cb-tree: color-mix(in srgb, var(--m2) 18%, color-mix(in srgb, var(--bg) 45%, #000));
+}
+:root[data-sky~="snow"] .sky-cabin { --cb-ground: color-mix(in srgb, var(--bg) 30%, #e8f0ff); --cb-ground2: color-mix(in srgb, var(--bg) 45%, #cfdcf2); }
+:root[data-sky-tone="light"] .sky-cabin {
+  --cb-hill: color-mix(in srgb, var(--m2) 20%, var(--bg)); --cb-hill2: color-mix(in srgb, var(--m2) 10%, var(--bg));
+  --cb-ground: color-mix(in srgb, var(--accent) 30%, var(--bg)); --cb-ground2: color-mix(in srgb, var(--accent) 40%, var(--bg));
+  --cb-tree: color-mix(in srgb, var(--accent) 60%, var(--bg));
+}
+.cb-far { fill: color-mix(in srgb, var(--cb-tree) 60%, var(--cb-hill)); }
+.cb-near { fill: var(--cb-tree); }
+.cb-wall { fill: color-mix(in srgb, #6b4226 70%, var(--bg)); }
+.cb-logs { stroke: rgb(0 0 0 / 0.3); stroke-width: 1.2; }
+.cb-roof { fill: color-mix(in srgb, #3a2418 75%, var(--bg)); }
+:root[data-sky~="snow"] .cb-roof { fill: color-mix(in srgb, #f2f6ff 85%, var(--bg)); }
+.cb-door { fill: color-mix(in srgb, #3a2418 80%, var(--bg)); }
+.cb-path { fill: color-mix(in srgb, var(--cb-ground) 70%, #fff); opacity: 0.35; }
+.cb-win { fill: #ffcf73; filter: drop-shadow(0 0 6px #ffb347); animation: cb-flicker 5s ease-in-out infinite; }
+@keyframes cb-flicker { 0%, 100% { opacity: 0.95; } 40% { opacity: 0.8; } 45% { opacity: 1; } 70% { opacity: 0.88; } }
+.cb-glow { opacity: 0.6; }
+.cab-smoke { filter: blur(4px); }
+.cab-smoke circle { fill: rgb(220 225 235 / 0.22); transform-box: fill-box; transform-origin: center;
+  animation: cab-smoke calc(8.4s * var(--sky-slow, 1)) ease-out infinite; }
+@keyframes cab-smoke { 0% { transform: translate(0, 0) scale(0.4); opacity: 0; } 15% { opacity: 0.8; } 100% { transform: translate(60px, -150px) scale(2.4); opacity: 0; } }
+
+@media (max-width: 899px) {
+  .sky-cappadocia, .sky-lighthouse, .sky-cabin { bottom: var(--sky-floor); height: clamp(260px, 27.8vw, 44svh); }
+  .sky-balloons { height: 70%; }
+}
+
+/* Phones, app on the home screen (iOS, black-translucent status bar): there "svh" leaves out the status
+   bar, so the layer stopped short of the bottom and its floor strip showed above the tab bar. There's no
+   address bar to grow or shrink in this mode, so the layer can simply fill the screen. */
+@media (display-mode: standalone) { .sky { top: 0; bottom: 0; height: auto; } }

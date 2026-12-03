@@ -8,6 +8,7 @@
 // showcase sections are the gold lines with glowing lights.
 
 import { istanbul, fireplace, mountains, retroMountains } from './sky-scenes.js';
+import { cappadocia, balloons, lighthouse, cabin } from './sky-scenes2.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 
@@ -153,12 +154,30 @@ export function ensureSky() {
     mountains(),
     retro(),
     istanbul(),
+    // City lights out of focus, behind the rain.
+    particles('sky-bokeh', 22, 19, (r, i) => ({
+      '--x': `${(r() * 100).toFixed(1)}%`, '--y': `${(35 + r() * 60).toFixed(1)}%`, '--s': `${Math.round(30 + r() * 90)}px`,
+      '--d': `${(5 + r() * 7).toFixed(1)}s`, '--delay': `${(-r() * 8).toFixed(1)}s`, '--c': colour(i),
+    })),
+    balloons(),
+    cappadocia(),
+    lighthouse(),
+    cabin(),
     gulls(),
     waves,
     fireplace(),
     particles('sky-embers', 42, 11, (r, i) => ({
       '--x': `${(r() * 100).toFixed(1)}%`, '--s': `${(2.5 + r() * 3.5).toFixed(1)}px`, '--sway': `${Math.round(r() * 120 - 60)}px`,
       '--d': `${(8 + r() * 10).toFixed(1)}s`, '--delay': `${(-r() * 18).toFixed(1)}s`, '--c': i % 4 === 3 ? 'var(--m2)' : (i % 2 ? 'var(--m1)' : 'var(--m3)'),
+    })),
+    particles('sky-rain', 70, 23, (r) => ({
+      '--x': `${(r() * 110 - 5).toFixed(1)}%`, '--l': `${Math.round(40 + r() * 70)}px`,
+      '--d': `${(0.55 + r() * 0.5).toFixed(2)}s`, '--delay': `${(-r() * 2).toFixed(2)}s`, '--o': (0.25 + r() * 0.45).toFixed(2),
+    })),
+    // Drops on the glass that wait, then run down.
+    particles('sky-drops', 16, 37, (r) => ({
+      '--x': `${(r() * 100).toFixed(1)}%`, '--y': `${(r() * 70).toFixed(1)}%`, '--s': `${(4 + r() * 6).toFixed(1)}px`,
+      '--d': `${(6 + r() * 8).toFixed(1)}s`, '--delay': `${(-r() * 14).toFixed(1)}s`,
     })),
     particles('sky-snow', 50, 3, (r) => ({
       '--x': `${(r() * 100).toFixed(1)}%`, '--s': `${(2 + r() * 4).toFixed(1)}px`, '--sway': `${Math.round(r() * 80 - 40)}px`,
