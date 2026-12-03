@@ -259,7 +259,8 @@ export function createLiveBackend(hassUrl) {
     });
     if (!res.ok) {
       let msg = `${res.status}`;
-      try { const j = await res.json(); msg = j.message || j.error || msg; } catch { /* not JSON */ }
+      const raw = await res.text().catch(() => '');
+      try { const j = JSON.parse(raw); msg = j.message || j.error || msg; } catch { if (raw.trim()) msg = `${res.status}: ${raw.trim().slice(0, 300)}`; }
       throw new Error(msg);
     }
     const text = await res.text();

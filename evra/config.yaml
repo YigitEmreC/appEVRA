@@ -3,7 +3,7 @@
 # the commit v<version> (for example v0.1.0). GitHub builds the images
 # (.github/workflows/addon.yaml) and Home Assistant offers the update.
 name: Evra
-version: "0.1.0"
+version: "0.1.1"
 slug: evra
 description: The Evra smart home app, served from your Home Assistant for phones, computers and wall panels.
 url: https://github.com/YigitEmreC/appEVRA

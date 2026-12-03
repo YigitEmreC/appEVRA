@@ -37,7 +37,8 @@ export function motionConnect(cam) {
   const [hostF, host] = field('Kameranın IP adresi', { type: 'text', inputmode: 'decimal', placeholder: '192.168.1.50', autocomplete: 'off' });
   const [userF, user] = field('Kamera hesabı kullanıcı adı', { type: 'text', autocomplete: 'off', autocapitalize: 'off' });
   const [passF, pass] = field('Kamera hesabı şifresi', { type: 'password', autocomplete: 'new-password' });
-  const [portF, port] = field('Port', { type: 'number', value: '2020', min: 1, max: 65535 });
+  const [portF, port] = field('Port', { type: 'number', value: '2020', placeholder: '2020', min: 1, max: 65535 });
+  port.value = '2020';
   portF.classList.add('cn-port');
   const btn = h('button', { class: 'btn primary small', type: 'submit' }, icon('plus', 16), 'Hareket algılamayı bağla');
   const msg = h('p', { class: 'small cn-msg', role: 'status', hidden: true });
@@ -46,6 +47,8 @@ export function motionConnect(cam) {
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!/^[\w.-]+$/.test(host.value.trim())) { host.focus(); toast('Kameranın IP adresini yazın', 'error'); return; }
+    if (!port.value) port.value = '2020';
+    if (/@/.test(user.value) && !confirm('Kullanıcı adı bir e-posta gibi görünüyor. Burada Tapo hesabınız değil, Tapo uygulamasında kameranın “Kamera hesabı”nda belirlediğiniz kullanıcı adı gerekir. Yine de denensin mi?')) { user.focus(); return; }
     if (!user.value.trim() || !pass.value) { (user.value.trim() ? pass : user).focus(); toast('Kamera hesabının kullanıcı adını ve şifresini yazın', 'error'); return; }
     btn.disabled = true;
     msg.hidden = false; msg.className = 'small cn-msg'; msg.textContent = 'Kameraya bağlanılıyor… (20 saniye kadar sürebilir)';

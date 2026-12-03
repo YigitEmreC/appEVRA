@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.1
+
+- Cameras: live view, turning, photos and recordings on the Pi's SSD, several cameras.
+- Camera notifications in detail (Notifications → Cameras): what, when, how often, with a picture.
+- Motion events for Tapo cameras through ONVIF ("Connect motion detection"), and motion tracking.
+
 ## 0.1.0
 
 - First version: serves the Evra app on port 8099 and in Home Assistant's sidebar.

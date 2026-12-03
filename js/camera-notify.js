@@ -225,11 +225,35 @@ const ONVIF_ERRORS = {
 export async function connectOnvif(cam, { host, port = 2020, username, password }) {
   if (!live()) throw new Error('Örnek evde bağlantı kurulmaz');
   const b = store.backend;
+  const values = { auto: false, host, port: Number(port) || 2020, username, password, name: cam.name };
+  // The answer for one form, from the fields it asks for (Home Assistant versions differ:
+  // some ask a name, some start with a menu or a list of cameras found on the network).
+  const answer = (step) => {
+    const out = {};
+    for (const f of step.data_schema || []) {
+      const opts = (f.options || []).map((o) => (Array.isArray(o) ? o[0] : o?.value ?? o));
+      if (opts.length && f.name === 'host') {
+        // A list of found cameras: this camera's address if it's there, else "set up by hand".
+        out.host = opts.find((o) => String(o).includes(host)) ?? opts.find((o) => /manual/i.test(String(o))) ?? opts[opts.length - 1];
+      } else if (f.name in values) out[f.name] = values[f.name];
+      else if (f.required && f.default !== undefined) out[f.name] = f.default;
+    }
+    return out;
+  };
   let step = await b.flowStart('onvif');
   const flowId = step.flow_id;
   try {
-    if (step.type === 'form' && step.step_id === 'user') step = await b.flowSubmit(flowId, { auto: false });
-    if (step.type === 'form' && step.step_id === 'configure') step = await b.flowSubmit(flowId, { host, port: Number(port) || 2020, username, password });
+    for (let i = 0; i < 6; i += 1) {
+      if (step.type === 'menu') {
+        const opts = Array.isArray(step.menu_options) ? step.menu_options : Object.keys(step.menu_options || {});
+        const pick = opts.find((o) => /configure|manual/.test(o)) || opts[0];
+        step = await b.flowSubmit(flowId, { next_step_id: pick });
+        continue;
+      }
+      if (step.type !== 'form') break;
+      if (i > 0 && step.errors && Object.keys(step.errors).length) break;
+      step = await b.flowSubmit(flowId, answer(step));
+    }
     if (step.type === 'create_entry') {
       const entryId = step.result?.entry_id || (typeof step.result === 'string' ? step.result : null);
       if (entryId) {
@@ -245,7 +269,7 @@ export async function connectOnvif(cam, { host, port = 2020, username, password 
     const err = Object.values(step.errors || {})[0];
     throw new Error(ONVIF_ERRORS[err] || err || `beklenmeyen adım (${step.step_id || step.type})`);
   } catch (e) {
-    if (step?.type === 'form') b.flowAbort(flowId);
+    if (step?.type === 'form' || step?.type === 'menu') b.flowAbort(flowId);
     throw e;
   }
 }
