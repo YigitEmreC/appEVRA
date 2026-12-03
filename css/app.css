@@ -1182,6 +1182,40 @@ a.room-square:active { transform: scale(0.98); }
 .list-row.choice.disabled { opacity: 0.55; cursor: default; }
 .set-row { flex-wrap: wrap; }
 .brand-list { max-height: 260px; overflow: auto; padding: 2px; }
+/* Teaching keys from the person's own remote (views/remote-keys.js) */
+.input-row { display: flex; gap: 8px; align-items: center; }
+.input-row .input { flex: 1; min-width: 0; }
+.custom-remote { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; padding: 12px 14px; border-radius: var(--radius-sm); border: 1px dashed var(--line-strong); background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.custom-remote p { margin: 0; font-size: 14px; }
+.empty.small { padding: 18px 12px; gap: 8px; }
+.learn-steps { margin: 4px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: var(--muted); }
+.learn-panel {
+  position: sticky; top: calc(var(--header-h, 64px) + 8px); z-index: 4; display: flex; flex-direction: column; gap: 12px;
+  padding: 14px 16px; border-radius: var(--radius); background: var(--card); box-shadow: var(--shadow);
+  border: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.learn-panel[hidden] { display: none; }
+.learn-status { display: flex; gap: 12px; align-items: flex-start; }
+.learn-status > .icon, .learn-pulse { flex: none; color: var(--accent); }
+.learn-status.ok > .icon { color: var(--ok); }
+.learn-status.warn > .icon { color: var(--warn, #f59e0b); }
+.learn-status h3 { margin: 0 0 4px; font-size: 16px; }
+.learn-status p { margin: 0 0 4px; }
+.learn-pulse { position: relative; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.learn-pulse::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--accent); animation: hm-ping 1.6s ease-out infinite; }
+.learn-bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; margin: 6px 0 4px; }
+.learn-bar > span { display: block; height: 100%; background: var(--accent); border-radius: inherit; transition: width 1s linear; }
+.key-row { gap: 10px; }
+.key-row .row-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.key-actions { display: flex; gap: 6px; flex: none; }
+.key-glyph { font-size: 12px; font-weight: 750; }
+.btn.icon-only { padding-left: 8px; padding-right: 8px; }
+.learn-chips .room-chip { gap: 6px; }
+@media (max-width: 520px) {
+  .key-row { flex-wrap: wrap; }
+  .key-actions { width: 100%; justify-content: flex-end; }
+}
+@media (prefers-reduced-motion: reduce) { .learn-pulse::after { animation: none; } .learn-bar > span { transition: none; } }
 
 /* Settings: Konum ve hava durumu */
 .place-line { display: flex; align-items: center; gap: 8px; font-size: 14px; }

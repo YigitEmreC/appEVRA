@@ -83,7 +83,7 @@ Customization is kept in this browser (`localStorage` key `evra.custom`), so the
 | Automations | **My automations**: every automation with on/off, Run now, Edit and Delete, plus **New automation**. **Ideas**: about 55 automations the Evra range can do, including the home appliances (vacuum when everyone has left, feeding at set times, purifier when the air gets dirty, fan when the room is warm, kettle in the morning, litter box full); ones your devices can already do open the editor filled in, the rest are faded with dashed chips for the missing products (tap one to see the product) |
 | Assistant | Evra's mascot (the little blue house) hangs out next to the conversation, or peeks over the message box on phones: it waves hello, thinks with a hand on its chin, talks while replying, listens when you use the mic, cheers or sulks after a change, and reacts when tapped. Chat with Evra, the assistant (Gemini), in Turkish first: answers about any device or room, Evra's products and plans, step-by-step help pairing new devices, and changes it prepares for you to approve (see "The assistant" below). Works in demo and live mode, for signed-in members with the assistant switched on. Needs the assistant server from `../EvrAI/gemini_home_starter`, which `Start Evra.bat` starts |
 | Settings | Evra account (who's signed in, change password, sign out), connection (demo or live), **location and weather** (search for your city or use this device's location; Home's outside reading then shows that place's real weather from Open-Meteo, the demo home's weather and sunrise/sunset follow it, and in live mode a button moves the hub's own home location there), Look and layout (opens Customize), developer mode, electricity price, batteries, demo controls and the accounts address (developer mode), shortcuts to Energy, Remotes and Rooms |
-| Energy, Remotes | Power, temperature and activity charts; every remote of the home, one at a time (swipe sideways). Each remote sends through its own IR module (so the signal reaches the right room); add remotes for any TV, projector, audio system, AC or fan from the open IR code database (IRDB: pick the brand, try the power key, all its keys come along), rename them, move them to another module or remove them. A notice asks for an IR module when there is none, or for the module's firmware update when it can't send database codes yet or use the tabs and arrows. In the side bar on wide screens, and linked from Settings on phones |
+| Energy, Remotes | Power, temperature and activity charts; every remote of the home, one at a time (swipe sideways). Each remote sends through its own IR module (so the signal reaches the right room); add remotes for any TV, projector, audio system, AC or fan from the open IR code database (IRDB: pick the brand, try the power key, all its keys come along), rename them, move them to another module or remove them. **Teach keys from your own remote** (Kumandayı düzenle → Tuşları öğret ve düzelt): point the remote at the IR module and press a key; try the code on the device, then save it. That fixes keys whose database code is wrong, adds keys the database lacks, and makes fully custom remotes ("Kendi kumandamı öğret" in Kumanda ekle) for devices that aren't in the database. **IR modules** are either a ready-made blaster (the Novato WAK-04, Tuya Wi-Fi IR + RF 433 MHz, through Home Assistant's Tuya Local from HACS; a Broadlink works the same way): it learns keys itself and keeps them in Home Assistant, and also learns **RF (433 MHz) remotes** (blinds, gates, fans: the "RF (433 MHz)" remote type, keys learned only); or Evra's own ESPHome module, which needs the learning part of its firmware (`SMART/ir-module-esphome.yaml`) and a Home Assistant admin account. A notice asks for an IR module when there is none, or for the module's firmware update when it can't send database codes yet or use the tabs and arrows. In the side bar on wide screens, and linked from Settings on phones |
 
 ## The Evra range
 
@@ -99,7 +99,7 @@ Customization is kept in this browser (`localStorage` key `evra.custom`), so the
 | Camera (picture, motion, privacy) | Indoor and outdoor camera |
 | Alarm (turns red, safety advice) | Smoke, gas and water leak detectors |
 | Sensors | Motion, presence, door/window, temperature, CO₂, emergency button |
-| IR remote | Your Pico (TV and heater), or the AC and TV remote's learned buttons |
+| IR remote | The IR + RF blaster (Novato WAK-04 through Tuya Local, or a Broadlink), Evra's ESPHome IR module, or the AC and TV remote's learned buttons |
 | Home appliances | Robot vacuum, air purifier, standing fan, pet feeder, litter box, smart kettle |
 | Information only | Hub, wall panel, underfloor actuator, mesh Wi-Fi |
 
@@ -145,9 +145,10 @@ When it connects, you name it and choose its room.
 | `js/weather.js`, `views/location-ui.js` | The weather for the chosen place (Open-Meteo, no key) and the Settings card to choose it |
 | `js/rooms.js` | What each room's sensors say right now (the badges on the room squares and room pages) and what kind of room a name means |
 | `js/home-model.js` | Home's house model: the rooms as an isometric doll's house with the devices as markers |
+| `js/views/remote-keys.js` | A remote's keys: try, teach from your own remote (on the blaster, or via the ESPHome module's receiver), fix or delete them; custom and RF remotes |
 | `js/mascot-puppet.js` | Evra's mascot alive on the Assistant tab, an animated SVG puppet (`js/mascot.js` is the small badge for icons) |
 | `js/appdata.js` | Evra's own saved data (your scenes and remotes): in Home Assistant for your user, so every screen you sign in on has them |
-| `js/ir.js`, `js/remote-list.js`, `views/remote-new.js` | IR modules, the IR code database, turning its codes into infrared pulses, the remotes list and the add-a-remote steps |
+| `js/ir.js`, `js/remote-list.js`, `views/remote-new.js` | IR modules (blasters and ESPHome modules), the IR code database, turning its codes into infrared pulses (and into Tuya or Broadlink codes), the remotes list and the add-a-remote steps |
 | `views/scene-editor.js` | Adding and editing scenes |
 | `js/account.js`, `views/auth-gate.js`, `views/account-ui.js` | Evra accounts: the sign-in screen the app opens with, and the account panel |
 | `tools/accounts/` | A stand-in for the website's accounts, for working without the website (members, roles, assistant access) |
@@ -237,7 +238,8 @@ The control panel is the "real world":
   - Wi-Fi: the panel lists the IP address to type in the app.
   - Matter: the panel shows the code to enter.
   - Tuya/Smart Life, Xiaomi and Petkit: pretend account pages (the robot vacuum, purifier, fan, pet feeder and litter box come from the Xiaomi and Petkit ones).
-  - The IR remote receiver and the kettle wait on the network like the other Wi-Fi devices. A test home saved before 22 November doesn't have them yet: use the panel's reset.
+  - The IR + RF remote controller (Tuya Local: any device ID and local key) and the kettle wait on the network like the other Wi-Fi devices. A test home saved before 22 November doesn't have them yet: use the panel's reset.
+  - Teaching keys: start "Öğret" in the app, then press **Press a remote key at the IR module** on the panel (it answers a blaster's `remote.learn_command` as well as the ESPHome module's `esphome.ir_received`).
 - See notifications automations send. Tick "a phone with the Home Assistant app" to make phone notifications exist.
 - Flip helpers (TV/heater trackers, day/night), read the activity log, and **Reset the test home**.
 

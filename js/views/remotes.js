@@ -3,19 +3,22 @@ import { store, ensurePower, setTracker } from '../store.js';
 import { h, isOn, isAvailable, clamp, loadSettings, saveSettings, toast } from '../util.js';
 import { icon } from '../icons.js';
 import { card, toggle, irButton } from '../components.js';
-import { irModules, sendCode, buttonCode, remoteType, keyInfo, forgetServices } from '../ir.js';
+import { irModules, sendCode, buttonCode, remoteType, keyInfo, forgetServices, canSendButton } from '../ir.js';
 import { whenConnected } from '../appdata.js';
 import {
   remotes, loadRemotes, onRemotes, saveRemote, deleteRemote, builtinAvailable, builtinModule, remoteName,
   missingBuiltins, restoreBuiltins,
 } from '../remote-list.js';
 import { renderRemoteNew } from './remote-new.js';
+import { renderRemoteKeys } from './remote-keys.js';
 
 // The Remotes screen: every remote of the home (each sending through its own IR module),
 // notices when there's no IR module or its firmware can't send database codes yet,
-// adding remotes from the IR code database (#/remotes/new) and removing them.
+// adding remotes from the IR code database or the person's own remote (#/remotes/new),
+// teaching and fixing a remote's keys (#/remotes/keys/<id>) and removing remotes.
 export function renderRemotes(root, cleanup, ctx = {}) {
   if (ctx.params?.[0] === 'new') return renderRemoteNew(root, cleanup);
+  if (ctx.params?.[0] === 'keys' && ctx.params[1]) return renderRemoteKeys(root, cleanup, ctx.params[1]);
   const local = [];
   cleanup.push(() => local.splice(0).forEach((fn) => fn()));
   let modules = null;
@@ -53,12 +56,12 @@ function screen(modules, cleanup) {
     out.push(notice('remote', 'IR modülü ekleyin',
       'Kumandalar sinyali bir IR modülünden (Klima ve TV Kumandası) gönderir. Her odaya bir modül koyabilirsiniz; her kumanda kendi modülünü kullanır, böylece sinyal doğru cihaza gider.',
       h('a', { class: 'btn primary small', href: '#/devices/add/ir-remote' }, icon('plus', 14), 'IR modülü ekle')));
-  } else if (!modules.some((m) => m.service)) {
+  } else if (!modules.some((m) => m.canSend || m.canLearn)) {
     out.push(notice('alert', 'IR modülünün yazılımı güncellenmeli',
       'Kod veritabanından kumanda eklemek için IR modülünde Evra\'nın "her kodu gönder" eylemi (send_raw) olmalı. ESPHome\'da modülün ayarlarına ekleyip yeniden yükleyin (ayrıntılar ir-module-esphome.yaml dosyasında). Mevcut TV ve ısıtıcı kumandaları çalışmaya devam eder.'));
   }
   out.push(h('div', { class: 'toolbar' },
-    h('p', { class: 'muted intro' }, 'Her kumanda kendi IR modülünden gönderir. Yeni bir cihaz için kod veritabanından kumanda ekleyin; markasının bütün tuşları gelir.'),
+    h('p', { class: 'muted intro' }, 'Her kumanda kendi IR modülünden gönderir. Yeni bir cihaz için kod veritabanından kumanda ekleyin ya da tuşlarını kendi kumandanızdan öğretin.'),
     h('a', { class: 'btn primary', href: '#/remotes/new' }, icon('plus', 16), 'Kumanda ekle')));
 
   if (list.length) out.push(slider(list, modules, cleanup));
@@ -79,8 +82,8 @@ function modulesCard(modules, list) {
     h('p', { class: 'muted small' }, 'Her modül yalnızca kendi kumandalarının sinyalini gönderir. Adını ve odasını Cihazlar ekranından değiştirebilirsiniz.'),
     h('div', { class: 'list' }, modules.map((m) => h('a', { class: 'list-row', href: `#/devices/${encodeURIComponent(m.id)}` },
       h('span', { class: 'row-icon' }, icon('remote', 20)),
-      h('span', { class: 'row-text' }, h('strong', null, m.name), h('small', null, [m.room || 'Odasız', `${uses(m)} kumanda`].join(' · '))),
-      h('span', { class: `pill ${m.service ? 'ok' : 'warn'}` }, m.service ? 'Her kodu gönderir' : 'Yazılım güncellenmeli'),
+      h('span', { class: 'row-text' }, h('strong', null, m.name), h('small', null, [m.room || 'Odasız', `${m.label}${m.rf ? ' · IR + RF' : ''}`, `${uses(m)} kumanda`].join(' · '))),
+      h('span', { class: `pill ${m.canSend ? 'ok' : 'warn'}` }, m.canSend ? 'Her kodu gönderir' : m.canLearn ? 'Öğretilen tuşlar' : 'Yazılım güncellenmeli'),
       icon('right', 16)))));
 }
 
@@ -179,7 +182,7 @@ function manage(r, modules) {
   }
   const name = h('input', { class: 'input', value: r.name, maxlength: 30, 'aria-label': 'Kumanda adı' });
   const mod = h('select', { class: 'select', 'aria-label': 'IR modülü' },
-    modules.map((m) => h('option', { value: m.id, selected: m.id === r.module }, `${m.name}${m.room ? ` (${m.room})` : ''}${m.service ? '' : ' · yazılım güncellenmeli'}`)),
+    modules.map((m) => h('option', { value: m.id, selected: m.id === r.module }, `${m.name}${m.room ? ` (${m.room})` : ''}${m.canSend ? '' : m.canLearn ? ' · yalnızca öğretilen tuşlar' : ' · yazılım güncellenmeli'}`)),
     modules.some((m) => m.id === r.module) ? null : h('option', { value: r.module || '', selected: true }, 'Bulunamayan modül'));
   const save = h('button', { class: 'btn small primary', type: 'button' }, icon('check', 14), 'Kaydet');
   save.addEventListener('click', async () => {
@@ -187,10 +190,13 @@ function manage(r, modules) {
     if (!n) { toast('Kumandaya bir ad verin', 'error'); return; }
     try { await saveRemote({ ...r, name: n, module: mod.value }); toast('Kumanda kaydedildi'); } catch (e) { toast(`Kaydedilemedi: ${e.message}`, 'error'); }
   });
+  const learned = r.buttons.filter((b) => b.learned).length;
   box.append(
+    h('a', { class: 'btn small', href: `#/remotes/keys/${encodeURIComponent(r.id)}` }, icon('remote', 14), 'Tuşları öğret ve düzelt'),
     h('label', { class: 'field' }, h('span', null, 'Ad'), name),
     h('label', { class: 'field' }, h('span', null, 'Hangi IR modülünden gönderilsin'), mod),
-    r.brand ? h('p', { class: 'muted small' }, `Kodlar: ${r.brand}, IR kod veritabanı (${r.set}).`) : null,
+    h('p', { class: 'muted small' }, r.custom ? `Tuşlar kendi kumandanızdan öğretildi (${r.buttons.length} tuş).`
+      : `Kodlar: ${r.brand}, IR kod veritabanı (${r.set})${learned ? `; ${learned} tuş kendi kumandanızdan öğretildi` : ''}.`),
     h('div', { class: 'btn-row' }, save, h('span', { class: 'sep' }), remove));
   return box;
 }
@@ -201,13 +207,16 @@ function codeRemote(r, modules) {
   const byKey = new Map(r.buttons.filter((b) => b.k !== 'x').map((b) => [b.k, b]));
   const extras = r.buttons.filter((b) => b.k === 'x');
   const why = !m ? 'Bu kumandanın IR modülü bulunamadı; "Kumandayı düzenle"den başka bir modül seçin.'
-    : !m.service ? `${m.name} modülünün yazılımı güncellenmeli; şimdilik bu kumanda gönderemez.` : null;
+    : r.buttons.every((b) => !canSendButton(m, b)) && r.buttons.length
+      ? (m.via === 'esphome' && !m.service ? `${m.name} modülünün yazılımı güncellenmeli; şimdilik bu kumanda gönderemez.`
+        : `Bu kumandanın tuşları ${m.name} ile gönderilemiyor; "Tuşları öğret ve düzelt"ten yeniden öğretin.`)
+      : r.buttons.some((b) => !canSendButton(m, b)) ? `Bazı tuşlar ${m.name} ile gönderilemiyor (soluk olanlar); onları yeniden öğretin.` : null;
   const key = (k, cls = 'key', opts = {}) => {
     const b = typeof k === 'string' ? byKey.get(k) : k;
     if (!b) return null;
     const info = keyInfo(b.k);
     const label = b.l || info?.label || b.k;
-    const el = h('button', { class: `ir-btn ${cls}`, type: 'button', 'aria-label': label, title: label, disabled: !!why },
+    const el = h('button', { class: `ir-btn ${cls}`, type: 'button', 'aria-label': label, title: label, disabled: !canSendButton(m, b) },
       opts.icon !== false && info?.icon ? icon(info.icon, opts.size || 22) : h('span', { class: 'ir-text' }, opts.text || label));
     el.addEventListener('click', async () => {
       el.classList.add('sending');
@@ -226,6 +235,8 @@ function codeRemote(r, modules) {
   return card({ title: remoteName(r), iconName: t.icon, className: 'remote code-remote',
     extra: h('span', { class: 'remote-module' }, icon('remote', 14), m ? m.name : 'Modül yok') },
   why ? h('p', { class: 'hint warn' }, icon('alert', 16), why) : null,
+  r.buttons.length ? null : h('div', { class: 'empty small' }, icon('remote', 24), h('p', null, 'Bu kumandanın henüz tuşu yok.'),
+    h('a', { class: 'btn primary small', href: `#/remotes/keys/${encodeURIComponent(r.id)}` }, icon('remote', 14), 'Tuşları kumandanızdan öğretin')),
   row(['power', 'input', 'mute', 'netflix', 'youtube'].filter((k) => byKey.has(k))),
   row(['power_on', 'power_off'].filter((k) => byKey.has(k)), 'two'),
   row(['back', 'home', 'menu', 'exit', 'info', 'guide'].filter((k) => byKey.has(k))),
