@@ -842,6 +842,28 @@ export function createLiveBackend(hassUrl) {
     webrtcConfig(entityId) { return send({ type: 'camera/webrtc/get_client_config', entity_id: entityId }); },
     webrtcOffer(entityId, offer, onEvent) { return subscribe({ type: 'camera/webrtc/offer', entity_id: entityId, offer }, onEvent); },
     webrtcCandidate(entityId, sessionId, candidate) { return send({ type: 'camera/webrtc/candidate', entity_id: entityId, session_id: sessionId, candidate }); },
+    // Switches on entities an integration keeps off at first, then reloads their integrations.
+    async enableEntities(ids) {
+      const reg = await send({ type: 'config/entity_registry/list' });
+      const entries = new Set();
+      let changed = 0;
+      for (const id of ids.slice(0, 60)) {
+        const e = reg.find((x) => x.entity_id === id);
+        if (e?.disabled_by === 'integration') {
+          await send({ type: 'config/entity_registry/update', entity_id: id, disabled_by: null });
+          if (e.config_entry_id) entries.add(e.config_entry_id);
+          changed++;
+        }
+      }
+      for (const entry of entries) { try { await rest('POST', `config/config_entries/entry/${entry}/reload`); } catch { /* reloads by itself */ } }
+      return changed;
+    },
+    // A camera's current still picture (JPEG), through Home Assistant.
+    async cameraImage(entityId) {
+      const res = await authedFetch(`${hassUrl}/api/camera_proxy/${entityId}`);
+      if (!res.ok) throw new Error(`${res.status}`);
+      return res.blob();
+    },
     // A photo taken in the app, saved next to the recordings (needs an admin login).
     async uploadMedia(folderId, blob, name) {
       const fd = new FormData();

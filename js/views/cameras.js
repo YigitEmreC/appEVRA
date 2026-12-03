@@ -14,6 +14,7 @@ import { h, toast, relTime, isAvailable } from '../util.js';
 import { icon } from '../icons.js';
 import { card, toggle } from '../components.js';
 import { loadData, saveData, cachedData } from '../appdata.js';
+import { notifyActions } from '../notify-links.js';
 
 const KEY = 'cameras';
 const DIR = '/media/evra-kamera';
@@ -48,10 +49,15 @@ export function cameraList() {
     const pref = (re) => ids.find((i) => re.test(textOf(i))) || ids[0];
     const view = pref(/(^|_)(sd|sub|low|minor)(_|$)/);
     const record = pref(/(^|_)(hd|main|high)(_|$)/);
-    const others = device ? [...store.entities.values()].filter((e) => e.device_id === device.id && !e.disabled_by && !ids.includes(e.entity_id)).map((e) => e.entity_id) : [];
+    const mineAll = device ? [...store.entities.values()].filter((e) => e.device_id === device.id && !ids.includes(e.entity_id)) : [];
+    const others = mineAll.filter((e) => !e.disabled_by).map((e) => e.entity_id);
+    // Settings Home Assistant keeps switched off until asked (they can be switched on from Evra).
+    const disabled = mineAll.filter((e) => e.disabled_by === 'integration').map((e) => e.entity_id);
     const name = device ? deviceName(device) : store.get(view)?.attributes?.friendly_name || view;
     const area = areaName(entityArea(view));
-    return { key, slug: view.split('.')[1], device, ids, view, record, others, name, area, ...parts(others) };
+    // The recordings folder: from the camera's first entity in name order, so it stays the same.
+    const slug = [...ids].sort()[0].split('.')[1];
+    return { key, slug, device, ids, view, record, others, disabled, name, area, ...parts(others) };
   }).sort((a, b) => a.name.localeCompare(b.name, 'tr'));
 }
 
@@ -70,12 +76,16 @@ function parts(ids) {
   const preset = ids.find((i) => domainOf(i) === 'select' && /preset/.test(textOf(i))) || null;
   const privacy = ids.find((i) => domainOf(i) === 'switch' && /privacy/.test(textOf(i))) || null;
   const motion = ids.filter((i) => domainOf(i) === 'binary_sensor' && (/motion|person|occupancy/.test(textOf(i)) || ['motion', 'occupancy'].includes(store.get(i)?.attributes?.device_class)));
-  return { ptz, preset, privacy, motion };
+  // The camera's main switch (TP-Link's "state": on = the camera works, off = lens closed). It has no
+  // name of its own in Home Assistant, so it shows as the device's name.
+  const power = ids.find((i) => domainOf(i) === 'switch' && (store.entities.get(i)?.translation_key === 'state' || (!store.entities.get(i)?.original_name && !/privacy/.test(textOf(i))))) || null;
+  return { ptz, preset, privacy, motion, power };
 }
 
 // Turkish names for the controls Tapo cameras have; anything else keeps its own name.
 const LABELS = [
   [/privacy/, 'Gizlilik modu (görüntü ve kayıt durur)'],
+  [/signal|rssi|wifi/, 'Wi-Fi sinyali'],
   [/person/, 'İnsan algılama'],
   [/pet/, 'Evcil hayvan algılama'],
   [/vehicle/, 'Araç algılama'],
@@ -117,6 +127,7 @@ export function renderCameras(main, cleanup, { params }) {
   const wrap = h('div', { class: 'cam-view' });
   main.append(wrap);
   let picked = params?.[0] || null;
+  if (!picked) { try { picked = localStorage.getItem('evra.camPicked'); } catch { /* none */ } }
   let drawn = '';
 
   const draw = () => {
@@ -127,12 +138,14 @@ export function renderCameras(main, cleanup, { params }) {
     for (const fn of inner.splice(0)) { try { fn(); } catch { /* ignore */ } }
     if (!cams.length) { wrap.replaceChildren(emptyCard()); return; }
     const cam = cams.find((c) => c.ids.includes(picked) || c.key === picked) || cams[0];
-    const chips = cams.length > 1 ? h('div', { class: 'cam-chips', role: 'tablist' }, cams.map((c) => {
-      const b = h('button', { type: 'button', class: `chip${c === cam ? ' active' : ''}`, role: 'tab', 'aria-selected': String(c === cam) }, icon('camera', 16), c.area ? `${c.name} · ${c.area}` : c.name);
-      b.addEventListener('click', () => { picked = c.view; history.replaceState(null, '', `#/cameras/${c.view}`); draw(); });
-      return b;
-    })) : null;
-    wrap.replaceChildren(...[chips, liveCard(cam, inner), controlsCard(cam, inner), recordCard(cam, inner), clipsCard(cam, inner)].filter(Boolean));
+    const pick = (c) => {
+      picked = c.view;
+      try { localStorage.setItem('evra.camPicked', c.view); } catch { /* not kept */ }
+      history.replaceState(null, '', `#/cameras/${c.view}`);
+      draw();
+    };
+    const strip = cams.length > 1 ? camStrip(cams, cam, pick, inner) : null;
+    wrap.replaceChildren(...[strip, liveCard(cam, inner), controlsCard(cam, inner), recordCard(cam, inner), clipsCard(cam, inner)].filter(Boolean));
   };
   const inner = [];
   cleanup.push(() => { for (const fn of inner.splice(0)) { try { fn(); } catch { /* ignore */ } } });
@@ -141,6 +154,50 @@ export function renderCameras(main, cleanup, { params }) {
   const t = setInterval(draw, 3000);
   cleanup.push(() => clearInterval(t));
   loadData(KEY).catch(() => {});
+}
+
+// The other cameras as small pictures: a still every 20 seconds, only while they're on the screen and
+// the app is in front (each still asks the camera for a picture, so the Pi does little). The chosen
+// camera is the only one streaming. A red dot when a camera sees motion.
+function camStrip(cams, cam, pick, cleanup) {
+  const tiles = cams.map((c, i) => {
+    const pic = h('img', { alt: '', decoding: 'async' });
+    const dot = h('span', { class: 'cam-thumb-dot', hidden: true });
+    const off = h('span', { class: 'cam-thumb-off', hidden: true });
+    const b = h('button', { type: 'button', class: `cam-thumb${c === cam ? ' active' : ''}`, 'aria-pressed': String(c === cam), title: `${c.name}${c.area ? ` · ${c.area}` : ''} (${i + 1})` },
+      h('span', { class: 'cam-thumb-pic' }, pic, off, dot, c === cam ? h('span', { class: 'cam-thumb-live' }, 'CANLI') : null),
+      h('span', { class: 'cam-thumb-name' }, c.area || c.name));
+    if (c !== cam) b.addEventListener('click', () => pick(c));
+    let seen = false;
+    const refresh = () => {
+      if (!seen || document.hidden || !live()) return;
+      const s = store.get(c.view);
+      const privacy = c.privacy && store.get(c.privacy)?.state === 'on';
+      off.hidden = isAvailable(s) && !privacy;
+      off.textContent = privacy ? 'Gizlilik' : 'Ulaşılamıyor';
+      const tok = s?.attributes?.access_token;
+      if (tok && off.hidden) pic.src = `${store.backend.hassUrl}/api/camera_proxy/${c.view}?token=${tok}&t=${Date.now()}`;
+    };
+    if ('IntersectionObserver' in window) {
+      const io = new IntersectionObserver(([e]) => { seen = e.isIntersecting; if (seen && !pic.getAttribute('src')) refresh(); });
+      io.observe(b);
+      cleanup.push(() => io.disconnect());
+    } else seen = true;
+    const t = setInterval(refresh, 20000);
+    cleanup.push(() => clearInterval(t));
+    if (c.motion.length) cleanup.push(store.watch(c.motion, (...ss) => { dot.hidden = !ss.some((x) => x?.state === 'on'); }));
+    setTimeout(refresh, 300 + i * 400); // not all at once
+    return b;
+  });
+  // Number keys 1–9 switch cameras (wall panels with a keyboard, computers).
+  const onKey = (e) => {
+    if (e.target.closest?.('input, textarea, select') || e.ctrlKey || e.metaKey || e.altKey) return;
+    const n = Number(e.key);
+    if (n >= 1 && n <= cams.length && cams[n - 1] !== cam) pick(cams[n - 1]);
+  };
+  document.addEventListener('keydown', onKey);
+  cleanup.push(() => document.removeEventListener('keydown', onKey));
+  return h('div', { class: 'cam-strip', role: 'toolbar', 'aria-label': 'Kameralar' }, tiles);
 }
 
 function emptyCard() {
@@ -180,9 +237,20 @@ function liveCard(cam, cleanup) {
   const liveBadge = h('span', { class: 'cam-live-badge' }, h('span', { class: 'cam-live-dot' }), 'CANLI');
   const recBadge = h('span', { class: 'cam-rec-badge', hidden: true });
   const top = h('div', { class: 'cam-bar cam-bar-top' }, liveBadge, recBadge, h('span', { class: 'cam-bar-name' }, cam.area || cam.name), qBtn);
-  const bottom = h('div', { class: 'cam-bar cam-bar-bottom' }, stamp, fullBtn);
+  const soundBtn = h('button', { type: 'button', class: 'cam-glass cam-full-btn cam-sound', title: 'Ses', 'aria-label': 'Sesi aç', hidden: true }, icon('speaker', 18));
+  soundBtn.addEventListener('click', () => {
+    video.muted = !video.muted;
+    soundBtn.classList.toggle('on', !video.muted);
+    soundBtn.setAttribute('aria-label', video.muted ? 'Sesi aç' : 'Sesi kapat');
+    if (!video.muted) video.play().catch(() => {});
+  });
+  const bottom = h('div', { class: 'cam-bar cam-bar-bottom' }, stamp, h('span', { class: 'cam-bar-tools' }, soundBtn, fullBtn));
   const frame = h('div', { class: 'cam-frame loading', tabindex: '0', 'aria-label': `${cam.name} canlı görüntü. Ok tuşlarıyla döndürülür.` }, video, img, note, top, bottom);
   img.addEventListener('load', () => frame.classList.remove('loading'));
+  const applyLook = () => { const v = viewPrefs(cam); frame.classList.toggle('rot180', !!v.rot); frame.classList.toggle('fill', !!v.fill); };
+  applyLook();
+  window.addEventListener('evra-cam-look', applyLook);
+  cleanup.push(() => window.removeEventListener('evra-cam-look', applyLook));
   fullBtn.addEventListener('click', () => {
     if (document.fullscreenElement) { document.exitFullscreen?.(); return; }
     if (frame.requestFullscreen) frame.requestFullscreen().catch(() => frame.classList.toggle('cam-full'));
@@ -213,6 +281,7 @@ function liveCard(cam, cleanup) {
     if (pc) { try { pc.close(); } catch { /* closed */ } pc = null; }
     video.srcObject = null;
     video.hidden = true;
+    soundBtn.hidden = true;
   };
   const stop = () => { run++; stopRtc(); clearInterval(still); still = null; clearTimeout(retry); img.removeAttribute('src'); };
   const asInit = (c) => (typeof c === 'string' ? { candidate: c, sdpMLineIndex: 0 } : c);
@@ -263,10 +332,10 @@ function liveCard(cam, cleanup) {
     stop();
     const me = run;
     const s = store.get(cam.view);
-    const privacy = cam.privacy && store.get(cam.privacy)?.state === 'on';
+    const privacy = (cam.privacy && store.get(cam.privacy)?.state === 'on') || (cam.power && store.get(cam.power)?.state === 'off');
     const why = !live() ? 'Örnek ev: Ana Sistem’e bağlanınca burada canlı görüntü olur.'
       : !s || !isAvailable(s) ? 'Kameraya ulaşılamıyor. Kameranın fişini ve Wi-Fi’ını kontrol edin.'
-        : privacy ? 'Gizlilik modu açık: kamera görüntü almıyor ve kaydetmiyor.'
+        : privacy ? 'Kamera kapalı (gizlilik): görüntü almıyor ve kaydetmiyor.'
           : document.hidden ? '' : null;
     note.hidden = !why;
     note.textContent = why || '';
@@ -280,6 +349,7 @@ function liveCard(cam, cleanup) {
         await startRtc(streamId());
         if (me !== run) return;
         video.hidden = false;
+        soundBtn.hidden = !video.srcObject?.getAudioTracks().length;
         frame.dataset.via = 'webrtc';
         return;
       } catch {
@@ -313,9 +383,9 @@ function liveCard(cam, cleanup) {
   // Only a real change restarts the picture (a camera's state also flips while it records, and its
   // access token renews every few minutes: neither should cut the picture).
   let lastKey = '';
-  cleanup.push(store.watch([cam.view, cam.record, cam.privacy].filter(Boolean), () => {
+  cleanup.push(store.watch([cam.view, cam.record, cam.privacy, cam.power].filter(Boolean), () => {
     const s = store.get(cam.view);
-    const k = `${isAvailable(s)}|${cam.privacy ? store.get(cam.privacy)?.state : ''}|${!!s?.attributes?.access_token}`;
+    const k = `${isAvailable(s)}|${cam.privacy ? store.get(cam.privacy)?.state : ''}|${cam.power ? store.get(cam.power)?.state : ''}|${!!s?.attributes?.access_token}`;
     if (k !== lastKey) { lastKey = k; mode = 'webrtc'; start(); }
   }));
 
@@ -402,15 +472,36 @@ function liveCard(cam, cleanup) {
     photoBtn.disabled = true;
     frame.classList.add('flash');
     setTimeout(() => frame.classList.remove('flash'), 300);
+    // The picture: the frame on the screen (WebRTC), or the camera's still from Home Assistant. It is
+    // uploaded next to the recordings (the folder is made first if this camera has none yet); if the
+    // upload isn't allowed, the camera's own snapshot action writes it. Then the folder is read back:
+    // "saved" is only said when the file is really there (Home Assistant's snapshot action fails silently).
+    const b = store.backend;
+    const folder = `${MEDIA}/${cam.slug}`;
+    const name = `foto_${fileStamp()}.jpg`;
+    const countPhotos = async () => ((await b.browseMedia(folder).catch(() => null))?.children || []).filter((k) => /^foto_/.test(k.title)).length;
     try {
-      let saved = false;
-      const blob = await grabFrame();
+      const before = await countPhotos();
+      let blob = await grabFrame();
+      if (!blob) blob = await b.cameraImage(cam.view).catch(() => null);
+      let how = '';
       if (blob) {
-        try { await store.backend.uploadMedia(`${MEDIA}/${cam.slug}`, blob, `foto_${fileStamp()}.jpg`); saved = true; } catch { /* the camera's own snapshot, then */ }
+        try { await b.uploadMedia(folder, blob, name); how = 'upload'; } catch (e) {
+          // No folder yet: the camera's snapshot action makes it.
+          how = /40[13]/.test(e.message) ? 'noadmin' : '';
+        }
       }
-      if (!saved) await store.backend.callService('camera', 'snapshot', { filename: `${DIR}/${cam.slug}/foto_${STAMP}.jpg` }, { entity_id: cam.view }, 60000);
-      toast('Fotoğraf Ana Sistem’e kaydedildi');
-      window.dispatchEvent(new CustomEvent('evra-cam-clips'));
+      if (how !== 'upload') await b.callService('camera', 'snapshot', { filename: `${DIR}/${cam.slug}/foto_${STAMP}.jpg` }, { entity_id: cam.view }, 60000);
+      let after = before;
+      for (let i = 0; i < 4 && after <= before; i++) { await new Promise((r) => setTimeout(r, 1200)); after = await countPhotos(); }
+      if (after > before) {
+        toast('Fotoğraf Ana Sistem’e kaydedildi');
+        window.dispatchEvent(new CustomEvent('evra-cam-clips'));
+      } else {
+        toast(how === 'noadmin'
+          ? 'Fotoğraf kaydedilemedi: Ana Sistem’e yazmak için yönetici hesabıyla giriş gerekir.'
+          : 'Fotoğraf Ana Sistem’e yazılamadı. Home Assistant günlüğünde “camera.snapshot” satırına bakın; kameranın canlı görüntüsü geliyor mu kontrol edin.', 'error');
+      }
     } catch (e) { toast(`Fotoğraf kaydedilemedi: ${e.message}`, 'error'); } finally { photoBtn.disabled = false; }
   });
   const recBtn = h('button', { type: 'button', class: 'btn small' }, h('span', { class: 'cam-rec-dot' }), `${settings().clipSecs} sn kaydet`);
@@ -436,6 +527,11 @@ function liveCard(cam, cleanup) {
   if (cam.privacy) {
     privSw = toggle('Gizlilik modu', (on) => store.call('switch', on ? 'turn_on' : 'turn_off', cam.privacy));
     cleanup.push(store.watch(cam.privacy, (s) => privSw.set(s?.state === 'on', !isAvailable(s))));
+  }
+  let powerSw = null;
+  if (cam.power) {
+    powerSw = toggle('Kamera açık', (on) => store.call('switch', on ? 'turn_on' : 'turn_off', cam.power));
+    cleanup.push(store.watch(cam.power, (s) => powerSw.set(s?.state === 'on', !isAvailable(s))));
   }
   const motionLine = h('p', { class: 'muted small cam-motion' });
   if (cam.motion.length) {
@@ -467,7 +563,9 @@ function liveCard(cam, cleanup) {
       h('div', { class: 'cam-actions' },
         presetSel,
         h('div', { class: 'cam-btns' }, photoBtn, recBtn),
-        privSw ? h('label', { class: 'mini-toggle' }, privSw, h('span', null, 'Gizlilik modu')) : null,
+        powerSw || privSw ? h('div', { class: 'cam-btns' },
+          powerSw ? h('label', { class: 'mini-toggle' }, powerSw, h('span', null, 'Kamera açık')) : null,
+          privSw ? h('label', { class: 'mini-toggle' }, privSw, h('span', null, 'Gizlilik modu')) : null) : null,
         motionLine,
         !hasPtz && live() ? h('p', { class: 'muted small' }, 'Bu kameranın döndürme düğmeleri Home Assistant’ta görünmüyor (sabit kamera ya da entegrasyon vermiyor).') : null)));
 }
@@ -480,16 +578,104 @@ function recordNow(cam, secs) {
 
 const SKIP_DOMAINS = new Set(['update', 'event', 'image', 'media_player', 'camera']);
 function controlsCard(cam, cleanup) {
-  const used = new Set([...Object.values(cam.ptz), cam.preset, cam.privacy, ...cam.motion].filter(Boolean));
+  const used = new Set([...Object.values(cam.ptz), cam.preset, cam.privacy, cam.power, ...cam.motion].filter(Boolean));
   const ids = cam.others.filter((i) => !used.has(i) && !SKIP_DOMAINS.has(domainOf(i)) && store.get(i));
   const main = ids.filter((i) => store.entities.get(i)?.entity_category !== 'diagnostic');
   const tech = ids.filter((i) => store.entities.get(i)?.entity_category === 'diagnostic');
-  if (!main.length && !tech.length) return null;
+
   const order = (i) => ({ switch: 0, select: 1, siren: 2, light: 2, number: 3, binary_sensor: 4, sensor: 5, button: 6 }[domainOf(i)] ?? 7);
   const rows = (list) => list.sort((a, b) => order(a) - order(b)).map((i) => controlRow(i, cam, cleanup)).filter(Boolean);
+  // Settings Home Assistant hasn't switched on (each integration keeps some off at first).
+  let more = null;
+  if (cam.disabled.length && live()) {
+    more = h('button', { type: 'button', class: 'btn small' }, icon('plus', 16), `${cam.disabled.length} ayar daha göster`);
+    more.addEventListener('click', async () => {
+      more.disabled = true;
+      try {
+        const n = await store.backend.enableEntities(cam.disabled);
+        toast(n ? `${n} ayar açıldı; birkaç saniye içinde listede görünür` : 'Açılacak ayar kalmadı');
+      } catch (e) { toast(`Açılamadı (yönetici girişi gerekir): ${e.message}`, 'error'); more.disabled = false; }
+    });
+  }
+
+  // How the picture shows on this device (kept here, the camera isn't changed).
+  const look = viewPrefs(cam);
+  const lookRow = (label, key) => {
+    const sw = toggle(label, (on) => { setViewPrefs(cam, { [key]: on }); });
+    sw.set(!!look[key]);
+    return h('div', { class: 'cam-row' }, h('span', { class: 'cam-row-label' }, label), sw);
+  };
+
   return card({ title: 'Kamera ayarları', iconName: 'gear', className: 'cam-settings' },
-    h('div', { class: 'cam-rows' }, rows(main)),
+    main.length ? h('div', { class: 'cam-rows' }, rows(main)) : h('p', { class: 'muted small' }, 'Bu kamera Home Assistant’ta ayar vermiyor.'),
+    more ? h('div', { class: 'cam-more' }, more, h('small', { class: 'muted' }, 'Home Assistant’ın başta kapalı tuttuğu ayarlar (ör. hassasiyet, ses, gece görüşü).')) : null,
+    h('h3', { class: 'cam-sub' }, 'Otomatik'),
+    h('div', { class: 'cam-rows' }, autoRows(cam, cleanup)),
+    h('h3', { class: 'cam-sub' }, 'Bu ekranda görünüm'),
+    h('div', { class: 'cam-rows' },
+      lookRow('Görüntüyü 180° çevir (yalnızca bu cihazda)', 'rot'),
+      lookRow('Görüntüyü çerçeveye doldur (kenarlar kırpılır)', 'fill')),
     tech.length ? h('details', { class: 'cam-tech' }, h('summary', null, 'Teknik bilgiler'), h('div', { class: 'cam-rows' }, rows(tech))) : null);
+}
+
+function viewPrefs(cam) {
+  try { return JSON.parse(localStorage.getItem(`evra.camLook.${cam.slug}`) || '{}') || {}; } catch { return {}; }
+}
+function setViewPrefs(cam, patch) {
+  try { localStorage.setItem(`evra.camLook.${cam.slug}`, JSON.stringify({ ...viewPrefs(cam), ...patch })); } catch { /* not kept */ }
+  window.dispatchEvent(new CustomEvent('evra-cam-look'));
+}
+
+// Things the home does by itself with this camera: Home Assistant automations Evra makes and removes.
+function autoRows(cam, cleanup) {
+  const rows = [];
+  const autoToggle = (id, label, hint, config) => {
+    const has = () => store.all('automation').some((a) => a.attributes?.id === id);
+    const sw = toggle(label, async (on) => {
+      if (!live()) { toast('Örnek evde otomasyon kurulmaz'); throw new Error('demo'); }
+      try {
+        if (on) await store.backend.saveAutomation(id, config());
+        else await store.backend.deleteAutomation(id);
+        toast(on ? `${label}: açıldı` : `${label}: kapatıldı`);
+      } catch (e) { toast(`Olmadı: ${e.message}`, 'error'); throw e; }
+    });
+    sw.set(has(), !live());
+    const t = setInterval(() => { if (document.activeElement !== sw) sw.set(has(), !live()); }, 5000);
+    cleanup.push(() => clearInterval(t));
+    rows.push(h('div', { class: 'cam-row' }, h('span', { class: 'cam-row-label' }, label, h('small', { class: 'muted cam-row-hint' }, hint)), sw));
+  };
+  const off = [cam.privacy ? { condition: 'state', entity_id: cam.privacy, state: 'off' } : null, cam.power ? { condition: 'state', entity_id: cam.power, state: 'on' } : null].filter(Boolean);
+  if (cam.motion.length) {
+    autoToggle(`evra_cam_notify_${cam.slug}`, 'Hareket olunca bildirim gönder', 'Telefonlara “hareket görüldü” bildirimi; en fazla 2 dakikada bir.', () => ({
+      alias: `Evra · ${cam.name}: hareket bildirimi`,
+      description: 'Evra Kameralar: hareket görülünce bildirim gönderir. Evra uygulamasından açılıp kapatılır.',
+      mode: 'single',
+      triggers: [{ trigger: 'state', entity_id: cam.motion, to: 'on' }],
+      conditions: off,
+      actions: [...notifyActions(cam.name, `${cam.area ? `${cam.area}: ` : ''}hareket görüldü.`), { delay: { minutes: 2 } }],
+    }));
+  }
+  const sw = cam.privacy || cam.power;
+  if (sw) {
+    // Evde biri varken kamera kapalı (gizlilik), herkes çıkınca açık.
+    const camOn = cam.privacy ? { action: 'switch.turn_off', target: { entity_id: cam.privacy } } : { action: 'switch.turn_on', target: { entity_id: cam.power } };
+    const camOff = cam.privacy ? { action: 'switch.turn_on', target: { entity_id: cam.privacy } } : { action: 'switch.turn_off', target: { entity_id: cam.power } };
+    autoToggle(`evra_cam_away_${cam.slug}`, 'Evden herkes çıkınca kamerayı aç, biri gelince kapat', '“Evde kim var”a göre (Ayarlar → Ev). Evdeyken görüntü alınmaz.', () => ({
+      alias: `Evra · ${cam.name}: evde kimse yokken açık`,
+      description: 'Evra Kameralar: herkes evden çıkınca kamerayı açar, biri gelince kapatır (gizlilik). Evra uygulamasından açılıp kapatılır.',
+      mode: 'restart',
+      triggers: [
+        { trigger: 'numeric_state', entity_id: 'zone.home', below: 1, id: 'away' },
+        { trigger: 'numeric_state', entity_id: 'zone.home', above: 0, id: 'home' },
+      ],
+      actions: [{ choose: [
+        { conditions: [{ condition: 'trigger', id: 'away' }], sequence: [camOn] },
+        { conditions: [{ condition: 'trigger', id: 'home' }], sequence: [camOff] },
+      ] }],
+    }));
+  }
+  if (!rows.length) rows.push(h('p', { class: 'muted small' }, 'Bu kamerada hareket sensörü ya da açma/kapama anahtarı yok.'));
+  return rows;
 }
 
 function controlRow(id, cam, cleanup) {
@@ -517,18 +703,47 @@ function controlRow(id, cam, cleanup) {
     return row(sel);
   }
   if (dom === 'number') {
-    const s0 = store.get(id)?.attributes || {};
-    const input = h('input', { type: 'range', min: s0.min ?? 0, max: s0.max ?? 100, step: s0.step ?? 1, 'aria-label': label });
-    const out = h('output', { class: 'cam-num' });
-    input.addEventListener('input', () => { out.textContent = `${input.value}${s0.unit_of_measurement ? ` ${s0.unit_of_measurement}` : ''}`; });
-    input.addEventListener('change', () => store.call('number', 'set_value', id, { value: Number(input.value) }).catch(() => {}));
+    const a = store.get(id)?.attributes || {};
+    // A turning step of hundreds of degrees sends the camera spinning with one press: the slider
+    // stops at 90° (the box still takes the camera's own limit).
+    const turning = /pan|tilt/.test(textOf(id));
+    const min = Number(a.min ?? 0);
+    const max = Number(a.max ?? 100);
+    const step = Number(a.step ?? 1) || 1;
+    const sliderMax = turning ? Math.min(max, 90) : max;
+    const unit = a.unit_of_measurement || (turning ? '°' : '');
+    const range = h('input', { type: 'range', min, max: sliderMax, step, 'aria-label': label });
+    const box = h('input', { type: 'number', min, max, step, class: 'cam-num-input', inputmode: 'decimal', 'aria-label': `${label} (sayı)` });
+    const commit = (raw) => {
+      let v = Number(String(raw).replace(',', '.'));
+      if (!Number.isFinite(v)) return;
+      v = Math.min(max, Math.max(min, Math.round(v / step) * step));
+      range.value = v;
+      box.value = v;
+      store.call('number', 'set_value', id, { value: v }).catch(() => {});
+    };
+    range.addEventListener('input', () => { box.value = range.value; });
+    range.addEventListener('change', () => commit(range.value));
+    box.addEventListener('change', () => commit(box.value));
+    box.addEventListener('keydown', (e) => { if (e.key === 'Enter') box.blur(); });
     cleanup.push(store.watch(id, (s) => {
-      if (document.activeElement === input) return;
-      input.value = s?.state;
-      out.textContent = `${s?.state ?? '–'}${s?.attributes?.unit_of_measurement ? ` ${s.attributes.unit_of_measurement}` : ''}`;
-      input.disabled = !isAvailable(s);
+      if (document.activeElement === range || document.activeElement === box) return;
+      range.value = s?.state;
+      box.value = s?.state ?? '';
+      range.disabled = box.disabled = !isAvailable(s);
     }));
-    return row(h('span', { class: 'cam-range' }, input, out));
+    if (!turning) return row(h('span', { class: 'cam-range' }, range, box, unit ? h('span', { class: 'cam-num' }, unit) : null));
+    // Turning steps: quick choices, and a warning when the step is so big one press spins the camera.
+    const warn = h('small', { class: 'cam-warn', hidden: true }, 'Çok büyük: tek basışta kamera çok döner. 15–30° önerilir.');
+    const quick = [5, 15, 30, 45].filter((v) => v >= min && v <= max).map((v) => {
+      const b = h('button', { type: 'button', class: 'chip cam-step' }, `${v}°`);
+      b.addEventListener('click', () => commit(v));
+      return b;
+    });
+    cleanup.push(store.watch(id, (s) => { warn.hidden = !(Number(s?.state) > 90); }));
+    return h('div', { class: 'cam-row cam-row-num' },
+      h('span', { class: 'cam-row-label' }, label, warn),
+      h('span', { class: 'cam-range' }, ...quick, range, box, h('span', { class: 'cam-num' }, unit)));
   }
   if (dom === 'button') {
     const risky = /format|reboot|restart/.test(textOf(id));
@@ -667,14 +882,15 @@ function clipsCard(cam, cleanup) {
   const refreshBtn = h('button', { type: 'button', class: 'icon-btn', title: 'Yenile', 'aria-label': 'Yenile' }, icon('refresh', 16));
   const mine = `${MEDIA}/${cam.slug}`;
   const back = h('button', { type: 'button', class: 'btn small ghost', hidden: true }, icon('camera', 16), 'Bu kameranın kayıtları');
-  let path = [{ id: mine, title: 'Evra kayıtları' }];
+  const home = () => [{ id: MEDIA, title: 'Evra kayıtları' }, { id: mine, title: cam.area ? `${cam.name} · ${cam.area}` : cam.name }];
+  let path = home();
   let shown = 30;
 
   const load = async () => {
     const b = store.backend;
     if (!live() || !b?.browseMedia) { list.replaceChildren(h('p', { class: 'muted small' }, 'Örnek evde kayıt yok. Ana Sistem’e bağlanınca kameranın kayıtları burada listelenir.')); return; }
     const here = path[path.length - 1];
-    back.hidden = here.id === mine;
+    back.hidden = here.id === mine || (path.length === 1 && here.id === MEDIA);
     crumbs.replaceChildren(...path.map((p, i) => {
       const a = h('button', { type: 'button', class: 'link-btn' }, p.title);
       a.addEventListener('click', () => { path = path.slice(0, i + 1); shown = 30; load(); });
@@ -682,14 +898,19 @@ function clipsCard(cam, cleanup) {
     }).flat());
     list.replaceChildren(h('p', { class: 'muted small' }, 'Yükleniyor…'));
     let res;
-    try { res = await b.browseMedia(here.id); } catch {
-      list.replaceChildren(h('p', { class: 'muted small' }, here.id === mine ? 'Henüz kayıt yok. “Fotoğraf çek”, “kaydet” ya da hareket kaydıyla ilk kayıt burada görünür.' : 'Bu klasör açılamadı.'));
-      more.hidden = true;
-      return;
-    }
+    try { res = await b.browseMedia(here.id); } catch { res = null; }
     const kids = [...(res?.children || [])];
     if (here.id.startsWith(MEDIA)) kids.sort((a, c) => (fileTime(c.title) || 0) - (fileTime(a.title) || 0));
-    if (!kids.length) { list.replaceChildren(h('p', { class: 'muted small' }, 'Bu klasör boş.')); more.hidden = true; return; }
+    if (!kids.length) {
+      more.hidden = true;
+      const where = h('p', { class: 'muted small' }, `Ana Sistem’deki klasör: ${here.id.startsWith(MEDIA) ? here.id.replace('media-source://media_source/local', '/media') : here.id}`);
+      if (here.id !== mine) { list.replaceChildren(h('p', { class: 'muted small' }, res ? 'Bu klasör boş.' : 'Bu klasör açılamadı.'), where); return; }
+      // This camera has nothing yet: show what other folders have (another camera, an older name).
+      const others = ((await b.browseMedia(MEDIA).catch(() => null))?.children || []).filter((k) => k.can_expand && k.media_content_id !== mine);
+      list.replaceChildren(h('p', { class: 'muted small' }, 'Bu kameranın henüz kaydı yok. “Fotoğraf çek”, “kaydet” ya da hareket kaydıyla ilk kayıt burada görünür.'), where,
+        ...(others.length ? [h('p', { class: 'muted small' }, 'Diğer kayıt klasörleri:'), ...others.map((k) => clipRow(k))] : []));
+      return;
+    }
     list.replaceChildren(...kids.slice(0, shown).map((k) => clipRow(k)));
     more.hidden = kids.length <= shown;
   };
@@ -715,7 +936,7 @@ function clipsCard(cam, cleanup) {
   more.addEventListener('click', () => { shown += 30; load(); });
   refreshBtn.addEventListener('click', load);
   frigateBtn.addEventListener('click', () => { path = [{ id: 'media-source://frigate', title: 'Frigate' }]; shown = 30; load(); });
-  const onNew = () => { if (path.length === 1 && path[0].id === mine) load(); };
+  const onNew = () => { if (path[path.length - 1].id === mine) load(); };
   window.addEventListener('evra-cam-clips', onNew);
   cleanup.push(() => window.removeEventListener('evra-cam-clips', onNew));
   // Frigate (if installed) shows up among the media sources.
@@ -724,7 +945,7 @@ function clipsCard(cam, cleanup) {
       if ((r?.children || []).some((c) => /frigate/.test(c.media_content_id))) frigateBtn.hidden = false;
     }).catch(() => {});
   }
-  back.addEventListener('click', () => { path = [{ id: mine, title: 'Evra kayıtları' }]; shown = 30; load(); });
+  back.addEventListener('click', () => { path = home(); shown = 30; load(); });
   load();
   return card({ title: 'Kayıtlar', iconName: 'film', className: 'cam-clips-card', extra: refreshBtn },
     h('div', { class: 'cam-clip-tools' }, back, frigateBtn), crumbs, list, more);

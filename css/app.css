@@ -2724,3 +2724,37 @@ button.support-opt { font: inherit; text-align: left; cursor: pointer; width: 10
 .cam-frame.flash::after { content: ''; position: absolute; inset: 0; background: #fff; opacity: 0.7; z-index: 5; animation: cam-flash 0.3s ease-out forwards; pointer-events: none; }
 @keyframes cam-flash { to { opacity: 0; } }
 .cam-tz { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 12px; }
+
+.cam-strip { display: flex; gap: 10px; overflow-x: auto; padding: 2px 2px 6px; scroll-snap-type: x proximity; }
+.cam-thumb { flex: 0 0 auto; width: 150px; display: grid; gap: 6px; padding: 6px; border-radius: 14px; border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; scroll-snap-align: start; text-align: left; }
+.cam-thumb:hover { background: var(--card-2); }
+.cam-thumb.active { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); cursor: default; }
+.cam-thumb-pic { position: relative; aspect-ratio: 16 / 9; border-radius: 9px; overflow: hidden; background: radial-gradient(120% 90% at 50% 40%, #1c2836, #090d13); }
+.cam-thumb-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cam-thumb-pic img:not([src]) { visibility: hidden; }
+.cam-thumb-off { position: absolute; inset: 0; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: #e8eef5; background: rgb(9 13 19 / 0.8); }
+.cam-thumb-off[hidden], .cam-thumb-dot[hidden] { display: none; }
+.cam-thumb-dot { position: absolute; top: 6px; right: 6px; width: 9px; height: 9px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 2px rgb(0 0 0 / 0.4); animation: cam-pulse 1.2s ease-in-out infinite; }
+.cam-thumb-live { position: absolute; left: 6px; bottom: 6px; padding: 2px 6px; border-radius: 999px; font: 800 9px/1.2 system-ui, sans-serif; letter-spacing: 0.08em; color: #fff; background: rgb(229 72 77 / 0.9); }
+.cam-thumb-name { font-size: 13px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 560px) { .cam-thumb { width: 120px; } }
+
+.cam-bar-tools { display: inline-flex; gap: 8px; }
+.cam-sound[hidden] { display: none; }
+.cam-sound.on { background: color-mix(in srgb, var(--accent) 60%, rgb(15 20 28 / 0.5)); }
+.cam-frame.rot180 .cam-img { transform: rotate(180deg); }
+.cam-frame.fill .cam-img { object-fit: cover; }
+.cam-num-input { width: 72px; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--card-2); color: var(--text); font: inherit; font-size: 13px; text-align: right; }
+.cam-range { flex-wrap: nowrap; }
+.cam-range input[type="range"] { width: 160px; }
+.cam-more { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 10px 0 4px; }
+.cam-sub { margin: 18px 0 2px; font-size: 13px; font-weight: 750; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.cam-row-label { display: grid; gap: 2px; }
+.cam-row-hint { font-size: 12px; font-weight: 400; }
+@media (max-width: 560px) { .cam-range input[type="range"] { width: 90px; } .cam-num-input { width: 60px; } }
+
+.cam-step { cursor: pointer; border: 1px solid var(--line); }
+.cam-step:hover { border-color: var(--accent); }
+.cam-warn { color: var(--warn); font-size: 12px; font-weight: 600; }
+.cam-warn[hidden] { display: none; }
+.cam-row-num .cam-range { flex-wrap: wrap; justify-content: flex-end; }
