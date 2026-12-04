@@ -78,7 +78,7 @@ export function renderRemoteKeys(root, cleanup, id) {
         : `"Öğret"e basın, sonra kumandanızı ${m ? m.name : 'IR modülü'} modülüne 10–30 cm yakından doğrultun.`),
       h('li', null, 'Tuşa bir kez, kısa basın. Gelen kodu "Dene" ile cihazınızda deneyin, çalışıyorsa kaydedin.')),
     !m ? h('p', { class: 'hint warn' }, icon('alert', 16), 'Bu kumandanın IR modülü bulunamadı; Kumandalar ekranında "Kumandayı düzenle"den bir modül seçin.')
-      : t.rf && !m.rf ? h('p', { class: 'hint warn' }, icon('alert', 16), `${m.name} RF (433 MHz) öğrenemiyor; RF kumandalar için IR + RF bir modül seçin (ör. Novato WAK-04).`)
+      : t.rf && !m.rf ? h('p', { class: 'hint warn' }, icon('alert', 16), `${m.name} RF (433 MHz) öğrenemiyor; RF kumandalar için IR + RF bir modül seçin (ör. Tuya S01RF).`)
       : m.via === 'esphome' && !m.service ? h('p', { class: 'hint warn' }, icon('alert', 16), `${m.name} modülünün yazılımı güncellenmeli; öğrenilen kodları gönderemez.`)
       : m.via === 'remote' ? h('p', { class: 'muted small' }, icon('remote', 14), ` Öğrettiğiniz tuşlar ${m.label} ile ${m.name} üzerinde saklanır; kumandayı başka bir modüle taşırsanız yeniden öğretmeniz gerekir.`) : null));
 

@@ -83,7 +83,7 @@ export function renderRemoteNew(root, cleanup) {
         ? 'RF sinyali duvarlardan geçer, ama modülü yine de cihaza yakın seçin.'
         : 'Modülü, kumandanın cihazını görebileceği odadakinden seçin.')
         : h('p', { class: 'hint warn' }, icon('alert', 16), remoteType(st.type).rf
-          ? 'RF (433 MHz) öğrenebilen bir IR modülü yok. Novato WAK-04 (IR + RF) ya da Broadlink RM4 Pro gibi bir modül ekleyin.'
+          ? 'RF (433 MHz) öğrenebilen bir IR modülü yok. Tuya S01RF (IR + RF) ya da Broadlink RM4 Pro gibi bir modül ekleyin.'
           : 'Hiçbir IR modülü kod gönderemiyor. Evra\'nın kendi modülündeyse ESPHome\'da send_raw eylemini ekleyip yeniden yükleyin (ir-module-esphome.yaml).'));
   }
 
