@@ -41,6 +41,8 @@ export const CAPS = {
   outdoorCam: { name: 'Dış mekân kamerası', icon: 'camera', products: ['camera-outdoor'] },
   lock: { name: 'Akıllı kapı kilidi', icon: 'lock', products: ['lock'] },
   cover: { name: 'Perde ya da stor motoru', icon: 'blind', products: ['blind-chain', 'blind-tube', 'curtain', 'shutter'] },
+  // Two or more curtains in one room (two halves of one window, often on one rail): moved together.
+  coverPair: { name: 'Aynı odada iki perde motoru', icon: 'curtain', products: ['curtain'] },
   irrigation: { name: 'Sulama vanası', icon: 'sprout', products: ['irrigation'] },
   // Home appliances and pets
   vacuum: { name: 'Robot süpürge', icon: 'vacuum', products: ['robot-vacuum'] },
@@ -115,6 +117,8 @@ export function scanHome() {
   const have = {};
   const add = (cap, device, entity) => { (have[cap] ||= []).push({ device, entity }); };
   for (const d of userDevices()) {
+    // A curtain made from an RF remote (js/rf-cover.js): a cover with no product behind it.
+    if (d.virtual) { if (store.get(d.id.slice(2))) add('cover', d, d.id.slice(2)); continue; }
     const p = productForDevice(d);
     if (!p) continue;
     const ids = mainEntities(d);
@@ -146,6 +150,12 @@ export function scanHome() {
     else hints[cap] ||= { remote: r, lack };
   }
   have.hints = hints;
+  // Rooms with two or more curtains: their entities as one group.
+  const rooms = new Map();
+  for (const v of have.cover || []) if (v.device.area_id) rooms.set(v.device.area_id, [...(rooms.get(v.device.area_id) || []), v]);
+  for (const [area, list] of rooms) {
+    if (list.length >= 2) (have.coverPair ||= []).push({ device: list[0].device, entity: list.map((v) => v.entity), name: `${areaName(area)} perdeleri` });
+  }
   return have;
 }
 const IR_CAPS = { tv: 'tv', ac: 'heater', heater: 'heater' };
@@ -518,6 +528,47 @@ export const IDEAS = [
     title: 'Sabah perdeler açılsın',
     text: 'Hafta içi 07:30\'da perdeler gün ışığını içeri almak için açılır.',
     build: (x) => ({ alias: 'Sabah perdeleri aç', mode: 'single', triggers: [at('07:30')], conditions: [between('06:00', '10:00', WEEKDAYS)], actions: x.all('cover').map((c) => act(c, 'open_cover')) }),
+  },
+
+  // ---- two curtains of one window (often on one rail): together, so they meet in the middle
+  {
+    id: 'curtains-together', category: 'Comfort', icon: 'curtain', needs: ['coverPair'],
+    title: 'Aynı penceredeki perdeler birlikte açılıp kapansın',
+    text: 'Odadaki perdelerden biri açılmaya ya da kapanmaya başlayınca diğerleri de aynı yöne gider. İki kanatlı pencerede tek dokunuş yeter; aynı raydaki perdeler ortada birbirini itmez.',
+    build: (x) => {
+      const others = (dir) => x.coverPair.map((e) => ({
+        if: [{ condition: 'template', value_template: `{{ trigger.entity_id != '${e}' and not is_state('${e}', '${dir === 'open' ? 'opening' : 'closing'}') }}` }],
+        then: [act(e, `${dir}_cover`)],
+      }));
+      return { alias: `Perdeler birlikte${inRoom(x)}`, mode: 'single',
+        triggers: [{ ...when(x.coverPair, 'opening'), id: 'open' }, { ...when(x.coverPair, 'closing'), id: 'close' }], conditions: [],
+        actions: [{ choose: [
+          { conditions: [{ condition: 'trigger', id: 'open' }], sequence: others('open') },
+          { conditions: [{ condition: 'trigger', id: 'close' }], sequence: others('close') },
+        ] }] };
+    },
+  },
+  {
+    id: 'curtains-wake', category: 'Lighting', icon: 'curtain', needs: ['coverPair'],
+    title: 'Sabah perdeler birlikte, yavaş yavaş açılsın',
+    text: 'Hafta içi 07:20\'de iki perde birlikte %30 açılır, 07:30\'da tamamen. Gün ışığı yavaşça girer, perdeler aynı anda hareket eder.',
+    build: (x) => ({ alias: `Sabah perdeler birlikte${inRoom(x)}`, mode: 'single',
+      triggers: [{ ...at('07:20'), id: 'half' }, { ...at('07:30'), id: 'full' }], conditions: [between('07:00', '08:00', WEEKDAYS)],
+      actions: [{ choose: [
+        { conditions: [{ condition: 'trigger', id: 'half' }], sequence: x.coverPair.map((c) => act(c, 'set_cover_position', { position: 30 })) },
+        { conditions: [{ condition: 'trigger', id: 'full' }], sequence: x.coverPair.map((c) => act(c, 'open_cover')) },
+      ] }] }),
+  },
+  {
+    id: 'curtains-noon', category: 'Comfort', icon: 'curtain', needs: ['coverPair'],
+    title: 'Öğle güneşinde perdeler birlikte yarıya gelsin',
+    text: '13:00\'te güneş varken iki perde birlikte %50\'ye gelir, oda serin kalır; 17:00\'de birlikte açılır.',
+    build: (x) => ({ alias: `Öğle güneşinde perdeler${inRoom(x)}`, mode: 'single',
+      triggers: [{ ...at('13:00'), id: 'half' }, { ...at('17:00'), id: 'open' }], conditions: [is('sun.sun', 'above_horizon')],
+      actions: [{ choose: [
+        { conditions: [{ condition: 'trigger', id: 'half' }], sequence: x.coverPair.map((c) => act(c, 'set_cover_position', { position: 50 })) },
+        { conditions: [{ condition: 'trigger', id: 'open' }], sequence: x.coverPair.map((c) => act(c, 'open_cover')) },
+      ] }] }),
   },
 
   // ---- safety

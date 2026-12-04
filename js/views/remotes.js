@@ -210,33 +210,39 @@ function coverBox(r, modules) {
   const keys = coverKeys(r);
   const linked = r.cover && store.entities.has(r.cover.entity) ? r.cover : null;
   const m = modules.find((x) => x.id === r.module);
-  const openKey = r.buttons.find((b) => b.k === 'up') || r.buttons.find((b) => b.k === 'power_on');
-  const travel = h('input', { class: 'input', type: 'number', min: 3, max: 180, step: 0.5, inputmode: 'decimal', value: r.cover?.travel || '', 'aria-label': 'Tam açılma süresi (saniye)' });
+  const openKey = r.buttons.find((b) => b.k === 'power_on') || r.buttons.find((b) => b.k === 'up');
+  // Text, not a number field: a Turkish keyboard types "12,5", which a number field throws away.
+  const travel = h('input', { class: 'input', type: 'text', inputmode: 'decimal', value: r.cover?.travel ? String(r.cover.travel).replace('.', ',') : '', placeholder: 'ör. 18', 'aria-label': 'Tam açılma süresi (saniye)' });
+  const measured = h('span', { class: 'muted small', role: 'status' });
   const measure = h('button', { class: 'btn small', type: 'button', disabled: !keys || !m }, icon('clock', 14), 'Ölç');
   let started = 0;
   measure.addEventListener('click', async () => {
     if (!started) {
       try { await sendCode(m, buttonCode(openKey)); } catch { return; }
       started = Date.now();
+      measured.textContent = 'Perde açılıyor…';
+      setTimeout(() => sendCode(m, buttonCode(openKey)).catch(() => {}), 400); // twice, like the curtain itself (rf-cover.js)
       measure.replaceChildren(icon('check', 14), 'Tam açıldı');
       return;
     }
-    travel.value = String(Math.round((Date.now() - started) / 100) / 10);
+    const secs = Math.round((Date.now() - started) / 100) / 10;
+    travel.value = String(secs).replace('.', ',');
+    measured.textContent = `Ölçülen: ${travel.value} sn. Kaydetmeyi unutmayın.`;
     started = 0;
     measure.replaceChildren(icon('clock', 14), 'Yeniden ölç');
   });
   const seconds = () => {
-    const v = Number(travel.value);
+    const v = Number(String(travel.value).trim().replace(',', '.'));
     if (v >= 3 && v <= 180) return v;
     toast('Tam açılma süresini 3–180 saniye arası girin ya da ölçün', 'error');
     return null;
   };
   const run = async (btn, fn) => {
     btn.disabled = true;
-    try { await fn(); } catch (e) { toast(e.message, 'error'); }
+    try { await fn(); } catch (e) { toast(e?.message || String(e), 'error'); }
     btn.disabled = false;
   };
-  const timeField = h('label', { class: 'field' }, h('span', null, 'Tam açılma süresi (saniye)'), h('div', { class: 'rf-cover-time' }, travel, measure));
+  const timeField = h('label', { class: 'field' }, h('span', null, 'Tam açılma süresi (saniye)'), h('div', { class: 'rf-cover-time' }, travel, measure), measured);
   const how = h('p', { class: 'muted small' }, 'Ölçmek için perde tam kapalıyken "Ölç"e basın; perde açılır. Tam açılınca "Tam açıldı"ya basın.');
   const box = h('div', { class: 'rf-cover' }, h('strong', null, icon('curtain', 16), ' Perde olarak kullan'));
   if (linked) {
@@ -272,7 +278,7 @@ function coverBox(r, modules) {
   }));
   box.append(
     h('p', { class: 'muted small' }, "Perde motorunun kumandasıysa: Cihazlar'da ve odasında gerçek bir perde gibi görünür (Aç, Durdur, Kapat ve yüzde ayarı); sahnelerde, otomasyonlarda ve EvrAI'de kullanılır. Konum, tam açılma süresinden hesaplanır."),
-    keys ? null : h('p', { class: 'hint warn' }, icon('alert', 16), 'Önce "Tuşları öğret ve düzelt"ten Yukarı (aç), Aşağı (kapat) ve Durdur tuşlarını öğretin.'),
+    keys ? null : h('p', { class: 'hint warn' }, icon('alert', 16), 'Önce "Tuşları öğret ve düzelt"ten Aç, Kapat ve Durdur tuşlarını öğretin.'),
     timeField, how,
     h('label', { class: 'field' }, h('span', null, 'Oda'), room),
     h('div', { class: 'btn-row' }, make));

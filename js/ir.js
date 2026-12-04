@@ -528,7 +528,7 @@ const TYPE_KEYS = {
   media: ['power', 'up', 'down', 'left', 'right', 'ok', 'back', 'home', 'menu', 'play', 'pause', 'stop', 'rewind', 'forward', 'ch_up', 'ch_down', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7', 'd8', 'd9', 'd0'],
   light: ['power', 'power_on', 'power_off'],
   other: ['power', 'power_on', 'power_off'],
-  rf: ['power', 'power_on', 'power_off', 'up', 'down', 'stop'],
+  rf: ['power_on', 'power_off', 'stop', 'power', 'up', 'down'],
 };
 export const keysForType = (type) => TYPE_KEYS[type] || TYPE_KEYS.other;
 export const keyOrder = (k) => { const i = KEYS.findIndex(([key]) => key === k); return i < 0 ? 999 : i; };

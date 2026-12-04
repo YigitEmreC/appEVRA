@@ -20,18 +20,27 @@ import { store } from './store.js';
 import { keyAction } from './ir.js';
 
 const SCRIPT = 'evra_rf_cover';
-const EMPTY = "{'p': 0, 'd': 0, 't': 0, 'g': 0}";
+const EMPTY = "{'p': 0, 's': 0, 'd': 0, 't': 0, 'g': 0}";
 
-/** The learned keys that make a curtain: open, close and stop (null when one is missing). */
+/** The learned keys that make a curtain: open, close and stop (null when one is missing). Aç / Kapat first. */
 export function coverKeys(r) {
   const pick = (...ks) => ks.map((k) => keyAction(r, k)).find(Boolean) || null;
-  const keys = { open: pick('up', 'power_on'), close: pick('down', 'power_off'), stop: pick('stop') };
+  const keys = { open: pick('power_on', 'up'), close: pick('power_off', 'down'), stop: pick('stop') };
   return keys.open && keys.close && keys.stop ? keys : null;
 }
 
-const send = (key) => ({ action: 'remote.send_command', target: { entity_id: '{{ blaster }}' }, data: `{{ ${key} }}` });
-const write = (p, d, g) => ({ action: 'input_text.set_value', target: { entity_id: '{{ helper }}' },
-  data: { value: `evra {{ {'p': ${p}, 'd': ${d}, 't': now_ms, 'g': ${g}} | to_json }}` } });
+// Every key goes twice, 0.4 s apart: these motors miss a single press now and then (their own
+// remote too), and a second open, close or stop does no harm.
+const send = (key) => {
+  const one = { action: 'remote.send_command', target: { entity_id: '{{ blaster }}' }, data: `{{ ${key} }}` };
+  return [one, { delay: { milliseconds: 400 } }, one];
+};
+// p: where it is (shown), s: where this move started, d: direction, t: when it started (ms, also
+// the move's token), g: its goal.
+const write = (p, s, d, g) => ({ action: 'input_text.set_value', target: { entity_id: '{{ helper }}' },
+  data: { value: `evra {{ {'p': ${p}, 's': ${s}, 'd': ${d}, 't': now_ms, 'g': ${g}} | to_json }}` } });
+const NOW = '((as_timestamp(now()) * 1000) | int)';
+const mine = { condition: 'template', value_template: "{% set s = states(helper) %}{{ s.startswith('evra {') and (s[5:] | from_json).t == now_ms }}" };
 
 // Variables: to (0–100 or 'stop'), helper, travel (s), blaster, open_key, close_key, stop_key.
 export const SCRIPT_CONFIG = {
@@ -42,28 +51,39 @@ export const SCRIPT_CONFIG = {
   sequence: [
     { variables: {
       m: `{% set s = states(helper) %}{% if s.startswith('evra {') %}{{ s[5:] | from_json }}{% else %}{{ ${EMPTY} }}{% endif %}`,
-      now_ms: '{{ (as_timestamp(now()) * 1000) | int }}',
+      now_ms: `{{ ${NOW} }}`,
     } },
     // Where it is now: where the last move started, plus the time since, towards its goal.
     { variables: {
-      cur: '{% set p = m.p | float(0) %}{% set d = m.d | int(0) %}{% if d != 0 %}'
+      cur: '{% set d = m.d | int(0) %}{% set p = (m.s if d != 0 and m.s is defined else m.p) | float(0) %}{% if d != 0 %}'
         + '{% set p = p + d * (now_ms - m.t | int(0)) / 1000 / (travel | float(20)) * 100 %}'
         + '{% set p = ([p, m.g | float(p)] | min) if d > 0 else ([p, m.g | float(p)] | max) %}{% endif %}'
         + '{{ ([0, [100, p] | min] | max) | round(0) | int }}',
     } },
     { if: [{ condition: 'template', value_template: "{{ to == 'stop' }}" }],
-      then: [send('stop_key'), write('cur', 0, 'cur'), { stop: 'stopped' }] },
+      then: [write('cur', 'cur', 0, 'cur'), ...send('stop_key'), { stop: 'stopped' }] },
     { variables: { goal: '{{ [0, [100, to | int(0)] | min] | max }}' } },
     // At an end already: send it anyway, the motor stops at its limit and the count is right again.
     { variables: { dir: '{% if goal > cur %}1{% elif goal < cur %}-1{% elif goal == 100 %}1{% elif goal == 0 %}-1{% else %}0{% endif %}' } },
     { condition: 'template', value_template: '{{ dir != 0 }}' },
-    send('open_key if dir == 1 else close_key'),
-    write('cur', 'dir', 'goal'),
-    { delay: { milliseconds: '{{ ((goal - cur) | abs / 100 * (travel | float(20)) * 1000 + (1000 if goal in [0, 100] else 0)) | int }}' } },
+    { variables: { dur_ms: '{{ ((goal - cur) | abs / 100 * (travel | float(20)) * 1000 + (1000 if goal in [0, 100] else 0)) | int }}' } },
+    write('cur', 'cur', 'dir', 'goal'),
+    ...send('open_key if dir == 1 else close_key'),
+    // Every second the shown position follows the curtain, so the app moves with it.
+    { repeat: {
+      while: [{ condition: 'template', value_template: `{{ ${NOW} - now_ms < dur_ms - 1000 }}` }],
+      sequence: [
+        { delay: { milliseconds: 1000 } },
+        mine,
+        { variables: { step: `{% set p = cur + dir * (${NOW} - now_ms) / 1000 / (travel | float(20)) * 100 %}{{ (([p, goal] | min) if dir > 0 else ([p, goal] | max)) | round(0) | int }}` } },
+        write('step', 'cur', 'dir', 'goal'),
+      ],
+    } },
+    { delay: { milliseconds: `{{ [0, dur_ms - (${NOW} - now_ms)] | max }}` } },
     // A newer move or a stop took over meanwhile: it owns the count now.
-    { condition: 'template', value_template: "{% set s = states(helper) %}{{ s.startswith('evra {') and (s[5:] | from_json).t == now_ms }}" },
-    { if: [{ condition: 'template', value_template: '{{ goal not in [0, 100] }}' }], then: [send('stop_key')] },
-    write('goal', 0, 'goal'),
+    mine,
+    { if: [{ condition: 'template', value_template: '{{ goal not in [0, 100] }}' }], then: send('stop_key') },
+    write('goal', 'goal', 0, 'goal'),
   ],
 };
 
