@@ -509,6 +509,18 @@ export function createLiveBackend(hassUrl) {
     setAppData(key, value) { return send({ type: 'frontend/set_user_data', key: `evra_${key}`, value }); },
     // Home Assistant's actions, to find IR modules that can send any code (esphome.<module>_send_raw).
     listServices() { return send({ type: 'get_services' }); },
+    // One kind of Home Assistant event (such as an IR module's esphome.ir_received) while a
+    // screen needs it, through subscribe() above. Resolves to a function that stops it.
+    // Custom events need an admin account.
+    async subscribeEvents(eventType, fn) {
+      const sub = subscribe({ type: 'subscribe_events', event_type: eventType }, (ev) => { if (ev?.type !== 'error') fn(ev); });
+      try {
+        await sub.ready;
+      } catch (e) {
+        throw new Error(/unauthor/i.test(e.message) ? 'Bunun için Home Assistant yönetici hesabıyla giriş yapılmalı' : e.message);
+      }
+      return sub.close;
+    },
     // The hub's home location, which its own weather and sunrise/sunset follow (needs an admin login).
     haConfig() { return send({ type: 'get_config' }); },
     setTimeZone(tz) { return send({ type: 'config/core/update', time_zone: tz }); },

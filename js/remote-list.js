@@ -1,12 +1,10 @@
 // The home's remotes, kept with js/appdata.js (key "remotes": { v: 1, list }).
 //
-// Three kinds:
+// Two kinds:
 //   builtin: the TV and heater remotes made for this home (js/config.js HOME.tv / HOME.heater),
 //            whose buttons are entities on the IR module that learned them;
 //   codes:   a remote added from the IR code database, sent through the chosen IR module
 //            ({ id, kind: 'codes', name, type, brand, set, module: <device id>, buttons }).
-//   learned: keys taught once on a module that learns (Tuya S01RF, Broadlink), kept on Home Assistant
-//            under the remote's id ({ id, kind: 'learned', name, type, module, buttons: [{ k, l, c }], learned: [c] }).
 // Until the person changes something, the list is the built-in remotes.
 
 import { HOME } from './config.js';

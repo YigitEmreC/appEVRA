@@ -64,6 +64,7 @@ export function kindOf(device) {
   if (has((id, s) => ['opening', 'door', 'window', 'garage_door'].includes(dc(s)))) return 'contact';
   if (has((id, s) => dc(s) === 'carbon_dioxide')) return 'co2';
   if (has((id, s) => dc(s) === 'temperature' && domainOf(id) === 'sensor')) return 'climate-sensor';
+  if (has((id, s, e) => domainOf(id) === 'remote' && ['tuya_local', 'broadlink'].includes(e?.platform))) return 'ir';
   if (has((id, s, e) => domainOf(id) === 'button' && main(id, s, e))) return 'ir';
   return 'generic';
 }
@@ -531,6 +532,18 @@ function irCard({ device, ids, cleanup, title, iconName }) {
   }
   // Any other IR kit: a grid of its learned buttons.
   const buttons = ids.filter((i) => domainOf(i) === 'button' && !store.entities.get(i)?.entity_category);
+  // A ready-made blaster (Novato/Tuya, Broadlink) has only a remote entity: its remotes live on the Remotes screen.
+  const remoteId = ids.find((i) => domainOf(i) === 'remote');
+  if (!buttons.length && remoteId) {
+    const c = deviceCard({ title, iconName, tone: TONES.ir },
+      h('p', { class: 'muted small' }, 'Kumandalar bu modülden gönderilir. TV, klima ya da RF (433 MHz) kumandalarınızı Kumandalar ekranından ekleyin ya da öğretin.'),
+      h('div', { class: 'btn-row' },
+        h('a', { class: 'btn small', href: '#/remotes' }, icon('remote', 14), 'Kumandalar'),
+        h('a', { class: 'btn small ghost', href: '#/remotes/new' }, icon('plus', 14), 'Kumanda ekle')),
+      footer(device, ids, cleanup));
+    cleanup.push(store.watch(remoteId, (s) => c.setState(isAvailable(s) ? 'Hazır' : 'Ulaşılamıyor', false)));
+    return c;
+  }
   const c = deviceCard({ title, iconName, tone: TONES.ir },
     h('div', { class: 'ir-grid' }, buttons.map((i) => ir(i, { label: store.get(i)?.attributes?.friendly_name || i, text: (store.get(i)?.attributes?.friendly_name || i).replace(title, '').trim(), className: 'mini' }))),
     footer(device, ids, cleanup));

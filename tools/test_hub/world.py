@@ -66,6 +66,7 @@ SERVICES = {
     "persistent_notification": {"create", "dismiss"},
     "zha": {"permit", "remove"},
     "update": {"install", "skip"},
+    "remote": {"send_command", "learn_command", "delete_command", "turn_on", "turn_off"},
 }
 
 
@@ -92,6 +93,8 @@ class World:
         self.push = None            # push.Push, set by hub.py
         self.permit_until = 0.0
         self.listeners = []         # callables(event_type, data, context)
+        self.pending_learn = {}     # device id -> finish(): a blaster waiting in remote.learn_command
+        self.learned = {}           # "entity|device|command" -> "ir" | "rf" (learned codes)
         self.engine = None
         self._save_task = None
         self.loop = None
@@ -375,6 +378,44 @@ class World:
             add([e["entity_id"] for e in self.entities.values() if e["area_id"] == area_id or (not e["area_id"] and e["device_id"] in devs)])
         return ids
 
+    async def _remote(self, service, ids, data):
+        """A Tuya Local / Broadlink style blaster: learn_command waits for a press from the control
+        panel ("Press a remote key at the IR module"); send_command sends "b64:"/"rf:" codes or learned ones."""
+        eid = ids[0] if ids else None
+        if not eid or eid not in self.states:
+            raise HassError("No remote entity given")
+        dev_id = self.entities.get(eid, {}).get("device_id")
+        name = self.devices.get(dev_id, {}).get("name", eid)
+        cmds = data.get("command") or []
+        cmds = cmds if isinstance(cmds, list) else [cmds]
+        key = lambda c: f"{eid}|{data.get('device', '')}|{c}"
+        if service == "learn_command":
+            secs = int(data.get("timeout") or 30)
+            done = asyncio.get_running_loop().create_future()
+            self.pending_learn[dev_id] = lambda: done.done() or done.set_result(True)
+            self.note(f"IR: {name} is learning {', '.join(map(str, cmds))} ({data.get('command_type') or 'ir'}): press a key from the panel")
+            try:
+                await asyncio.wait_for(done, secs)
+            except asyncio.TimeoutError:
+                raise HassError(f"No {data.get('command_type') or 'ir'} code received within {secs} seconds")
+            finally:
+                self.pending_learn.pop(dev_id, None)
+            for c in cmds:
+                self.learned[key(c)] = data.get("command_type") or "ir"
+            self.note(f"IR: {name} learned {', '.join(map(str, cmds))}")
+            return None
+        if service == "send_command":
+            for c in cmds:
+                c = str(c)
+                if c.startswith(("b64:", "rf:")):
+                    self.note(f"IR: {name} sent a raw code ({len(c) - 4} base64 characters)")
+                elif key(c) in self.learned:
+                    self.note(f"IR: {name} sent learned {self.learned[key(c)]} command {c}")
+                else:
+                    raise HassError(f"Command {c} has not been learned for device {data.get('device', '')}")
+            return None
+        return None
+
     def ir_modules(self):
         """Devices that send infrared (the Evra IR module and similar), with their send action's name."""
         found = []
@@ -383,6 +424,30 @@ class World:
             if any(k in model for k in ("rpipicow", "esp32", "RF433", "RM4", "Athom", "IR remote")):
                 found.append((d, f"{slug(d.get('name') or 'ir')}_send_raw"))
         return found
+
+    def ir_receive(self):
+        """Someone points a remote at the first IR module and presses a key: the module's receiver
+        reports it like Evra's firmware does (event esphome.ir_received, code = pulses in µs)."""
+        # A blaster waiting in remote.learn_command takes this press.
+        for dev_id, finish in list(self.pending_learn.items()):
+            finish()
+            self.note(f"IR: a remote's key was pressed at {self.devices.get(dev_id, {}).get('name', dev_id)} (learning)")
+            return
+        mods = self.ir_modules()
+        if not mods:
+            raise HassError("There's no IR module in the test home")
+        import random
+        dev, func = 4, random.randrange(0, 120)
+        bits = []
+        for value in (dev, 255 - dev, func, 255 - func):
+            bits += [(value >> i) & 1 for i in range(8)]
+        pulses = [9000, -4500]
+        for b in bits:
+            pulses += [560, -1690 if b else -560]
+        pulses.append(560)
+        pulses = [round(v * random.uniform(0.94, 1.06)) for v in pulses]
+        self.fire("esphome.ir_received", {"device_id": mods[0][0]["id"], "code": ",".join(str(v) for v in pulses)})
+        self.note(f"IR: a remote's key was pressed at {mods[0][0].get('name')} (NEC {dev}/{func})")
 
     def services(self):
         out = {d: set(s) for d, s in SERVICES.items()}
@@ -472,6 +537,8 @@ class World:
         if domain == "notify":
             self._notify(data.get("title"), data.get("message", ""), phone=True)
             return None
+        if domain == "remote":
+            return await self._remote(service, ids, data)
         if domain == "esphome":
             code = data.get("code") or []
             if not isinstance(code, list) or not code:

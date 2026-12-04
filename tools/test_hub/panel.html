@@ -122,6 +122,12 @@
   </section>
 
   <section class="card">
+    <h2>IR learning</h2>
+    <p class="muted small">Pretend someone points their own remote at the IR module and presses a key (for Evra's "teach a key" screen).</p>
+    <div class="row"><button id="irpress">Press a remote key at the IR module</button></div>
+  </section>
+
+  <section class="card">
     <h2>Start over</h2>
     <p class="muted small">Puts the test home back to the snapshot: devices, rooms, automations and states. The login stays.</p>
     <div class="row"><button id="reset" class="danger">Reset the test home</button></div>
@@ -218,6 +224,7 @@ $('phone').addEventListener('change', (e) => act({ kind: 'phone', on: e.target.c
 $('clearnotes').addEventListener('click', () => act({ kind: 'clear-notifications' }));
 $('pushtest').addEventListener('click', () => act({ kind: 'push-test' }));
 $('mkupdate').addEventListener('click', () => act({ kind: 'update-available' }));
+$('irpress').addEventListener('click', () => act({ kind: 'ir-receive' }));
 $('reset').addEventListener('click', () => { if (confirm('Reset the test home to the snapshot?')) act({ kind: 'reset' }); });
 refresh();
 setInterval(refresh, 1500);
