@@ -17,11 +17,27 @@ import { assistantName } from './personas.js';
 const Recognition = typeof window !== 'undefined' ? (window.SpeechRecognition || window.webkitSpeechRecognition || null) : null;
 const WAKE = /\bhey\s*,?\s*(evr\s*a\s*i|evrai|evra|ev\s*ra|ebra|evre|evray|evrey|everay)\b/i;
 const fold = (s) => s.toLocaleLowerCase('tr').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ı/g, 'i');
+const HEY = /^(hey|hay|hei|hej|ey|ay|he)$/;
+/** Edit distance, so "Hey Carvis" still wakes "Jarvis" (Turkish recognition spells foreign names its way). */
+function distance(a, b) {
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length];
+}
 /** "Hey EvrAI" always; "Hey <name>" too when the household named EvrAI (Settings → EvrAI). */
-function woken(text) {
+export function woken(text, name = assistantName()) {
   if (WAKE.test(text)) return true;
-  const name = fold(assistantName()).replace(/[^a-z0-9]+/g, '');
-  return name.length >= 3 && name !== 'evrai' && fold(text).replace(/[^a-z0-9 ]+/g, '').replace(/\s+/g, '').includes(`hey${name}`);
+  const want = fold(name).replace(/[^a-z0-9]+/g, '');
+  if (want.length < 3 || want === 'evrai') return false;
+  const words = fold(text).replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(Boolean);
+  const span = fold(name).split(/\s+/).filter(Boolean).length;
+  const close = (s) => distance(s, want) <= (want.length >= 6 ? 2 : want.length >= 4 ? 1 : 0);
+  return words.some((w, i) => (HEY.test(w) && close(words.slice(i + 1, i + 1 + span).join('')))
+    || (w.startsWith('hey') && w.length > 3 && close(w.slice(3))));
 }
 
 let rec = null;
@@ -62,10 +78,15 @@ function start() {
   try { r.start(); rec = r; failures = Math.max(0, failures - 1); } catch { restartTimer = setTimeout(start, 3000); }
 }
 
+let wokenAt = 0;
+/** True once per wake, for 8 s: the chat screen may still be loading when the word is heard. */
+export function takeWake() { const ok = Date.now() - wokenAt < 8000; wokenAt = 0; return ok; }
+
 function heard() {
   stop();
+  wokenAt = Date.now();
   if (location.hash !== '#/chat') location.hash = '#/chat';
-  // The chat screen asks with its mic (views/chat.js listens for this).
+  // The chat screen starts talking (views/chat.js listens for this, or calls takeWake when it opens).
   setTimeout(() => window.dispatchEvent(new CustomEvent('evrai-wake')), 450);
 }
 

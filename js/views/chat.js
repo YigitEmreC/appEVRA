@@ -27,7 +27,7 @@ import { member, accountToken, canUseAssistant, onAccount, refreshMember, plansU
 import { accountPanel } from './account-ui.js';
 import { openLegal, AI_CONSENT_VERSION } from '../legal.js';
 import { mascot } from '../mascot.js';
-import { pauseWake, resumeWake } from '../wake.js';
+import { pauseWake, resumeWake, takeWake } from '../wake.js';
 import { getLang } from '../i18n.js';
 import { createMascot } from '../mascot-puppet.js';
 import { canTalkLive, startLive } from '../evrai-live.js';
@@ -545,10 +545,14 @@ Hata: ${p.result || 'bilinmiyor'}`); } catch { /* storage blocked */ }
     }
   });
   cleanup.push(() => hearing?.cancel());
-  // "Hey EvrAI" heard elsewhere in the app (js/wake.js): listen for the question.
-  const onWake = () => { if (mic && !hearing && !busy && !live) mic.click(); };
+  // "Hey <name>" heard (js/wake.js): talk out loud when voice is on, else listen for one question.
+  const onWake = () => {
+    if (!takeWake() || hearing || busy || live) return;
+    if (liveBtn && isDev()) startTalking(); else mic?.click();
+  };
   window.addEventListener('evrai-wake', onWake);
   cleanup.push(() => window.removeEventListener('evrai-wake', onWake));
+  setTimeout(() => { if (alive) onWake(); }, 450); // woken on another screen
 
   form.addEventListener('submit', (e) => {
     e.preventDefault();
