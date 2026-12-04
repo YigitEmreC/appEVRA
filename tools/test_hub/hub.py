@@ -18,6 +18,7 @@ import json
 import secrets
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlencode, urlparse
 
@@ -52,6 +53,9 @@ class Auth:
             # A test login made for this PC; the control panel shows it.
             data["user"] = {"username": "tester", "password": secrets.token_urlsafe(9)}
         self.user = data["user"]
+        # Stands in for the Supervisor's token an add-on gets (SUPERVISOR_TOKEN), for Evra's
+        # earthquake watch (evra/rootfs/usr/local/bin/evra-quake --token ...). The panel shows it.
+        self.addon = data.get("addon") or secrets.token_urlsafe(24)
         self.refresh = data.get("refresh", {})   # token -> {client_id, created}
         self.access = data.get("access", {})     # token -> {refresh, expires}
         self.save()
@@ -59,7 +63,7 @@ class Auth:
     def save(self):
         now = time.time()
         self.access = {k: v for k, v in self.access.items() if v["expires"] > now}
-        self.file.write_text(json.dumps({"user": self.user, "refresh": self.refresh, "access": self.access}, indent=1), encoding="utf-8")
+        self.file.write_text(json.dumps({"user": self.user, "addon": self.addon, "refresh": self.refresh, "access": self.access}, indent=1), encoding="utf-8")
 
     def check_password(self, username, password):
         return username == self.user["username"] and secrets.compare_digest(password.encode(), self.user["password"].encode())
@@ -96,6 +100,8 @@ class Auth:
         self.save()
 
     def valid(self, token):
+        if token and secrets.compare_digest(token.encode(), self.addon.encode()):
+            return True
         a = self.access.get(token or "")
         return bool(a) and a["expires"] > time.time() and a["refresh"] in self.refresh
 
@@ -310,6 +316,12 @@ class Hub:
                     "external_url": None, "internal_url": None, "config_dir": "/config", "allowlist_external_dirs": [], "allowlist_external_urls": [], "radius": 100})
             elif kind == "get_services":
                 ok({d: {s: {"name": s, "description": "", "fields": {}} for s in svcs} for d, svcs in w.services().items()})
+            elif kind == "fire_event":
+                # Admin-only in Home Assistant (Evra's earthquake mode test).
+                ctx = {"id": new_id(), "parent_id": None, "user_id": "tester"}
+                w.fire(m["event_type"], m.get("event_data") or {}, ctx)
+                w.note(f"Event {m['event_type']} fired by the app")
+                ok({"context": ctx})
             elif kind == "subscribe_events":
                 client.subs[mid] = m.get("event_type")
                 ok()
@@ -417,6 +429,39 @@ class Hub:
     async def api_root(self, request):
         self.need_auth(request)
         return web.json_response({"message": "API running."})
+
+    # What an add-on uses through the Supervisor (Evra's earthquake watch): the home's location,
+    # firing events, and states of its own (Home Assistant keeps those until it restarts).
+    async def rest_config(self, request):
+        self.need_auth(request)
+        return web.json_response({**self.core, "version": HA_VERSION, "state": "RUNNING", "unit_system": {"length": "km"}})
+
+    async def rest_event(self, request):
+        self.need_auth(request)
+        event_type = request.match_info["event_type"]
+        data = await request.json() if request.can_read_body else {}
+        self.world.fire(event_type, data or {})
+        self.world.note(f"Event {event_type} fired over the REST API{': ' + str(data.get('message')) if isinstance(data, dict) and data.get('message') else ''}")
+        return web.json_response({"message": f"Event {event_type} fired."})
+
+    async def rest_state(self, request):
+        self.need_auth(request)
+        eid = request.match_info["entity_id"]
+        w = self.world
+        if request.method == "GET":
+            s = w.states.get(eid)
+            return web.json_response(s) if s else web.json_response({"message": "Entity not found."}, status=404)
+        body = await request.json()
+        if "state" not in body:
+            return web.json_response({"message": "No state specified."}, status=400)
+        attrs = body.get("attributes") or {}
+        if eid in w.states:
+            w.states[eid]["attributes"] = {}  # Home Assistant replaces the attributes
+            w.set_state(eid, body["state"], attrs, force=True)
+            return web.json_response(w.states[eid])
+        w.add_state(eid, body["state"], attrs)
+        w.api_states.add(eid)
+        return web.json_response(w.states[eid], status=201)
 
     async def automation_config(self, request):
         self.need_auth(request)
@@ -716,7 +761,7 @@ class Hub:
         helpers = [{"entity_id": s["entity_id"], "name": s["attributes"].get("friendly_name"), "state": s["state"]}
                    for s in w.states.values() if s["entity_id"].split(".")[0] in ("input_boolean", "sun", "automation")]
         return web.json_response({
-            "version": HA_VERSION, "clients": len(self.clients), "login": self.auth.user, "origins": sorted(self.origins),
+            "version": HA_VERSION, "clients": len(self.clients), "login": self.auth.user, "addon_token": self.auth.addon, "origins": sorted(self.origins),
             "permit_left": max(0, round(w.permit_until - time.time())), "phone_app": w.phone_app,
             "push": {"ready": PUSH_AVAILABLE, "devices": sorted(w.push_regs)},
             "zigbee_products": [{"id": p[0], "name": p[1], "model": p[3]} for p in PRODUCTS if p[5] == "zigbee"],
@@ -773,6 +818,17 @@ class Hub:
                 w.make_update_available()
             elif kind == "ir-receive":
                 w.ir_receive()
+            elif kind == "quake":
+                # What Evra's earthquake watch would announce for a strong quake near the home.
+                level = int(a.get("intensity") or 6)
+                w.fire("evra_earthquake", {
+                    "id": f"PANEL-{int(time.time())}", "source": "AFAD", "magnitude": 5.9, "depth_km": 9.8, "distance_km": 24,
+                    "latitude": self.core.get("latitude"), "longitude": self.core.get("longitude"), "intensity": level, "revised": False,
+                    "place": "Test hub panel", "time": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "title": {3: "Hafif bir deprem", 4: "Deprem hissedildi", 5: "Orta şiddette deprem", 6: "Güçlü deprem"}.get(level, "Çok güçlü deprem"),
+                    "message": f"Büyüklük 5,9 · 24 km uzakta · Test hub panel · {datetime.now():%H:%M}",
+                })
+                w.note(f"Panel: an earthquake felt at intensity {level} (event evra_earthquake)")
             elif kind == "clear-notifications":
                 w.notifications.clear()
             elif kind == "reset":
@@ -810,6 +866,9 @@ class Hub:
         app.router.add_get("/api/", self.api_root)
         app.router.add_route("POST", "/api/notify.html5", self.push_registration)
         app.router.add_route("DELETE", "/api/notify.html5", self.push_registration)
+        app.router.add_get("/api/config", self.rest_config)
+        app.router.add_post("/api/events/{event_type}", self.rest_event)
+        app.router.add_route("*", "/api/states/{entity_id}", self.rest_state)
         app.router.add_route("*", "/api/config/automation/config/{cid}", self.automation_config)
         app.router.add_post("/api/config/config_entries/flow", self.flow_start)
         app.router.add_route("*", "/api/config/config_entries/flow/{flow_id}", self.flow_step)

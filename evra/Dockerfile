@@ -5,14 +5,15 @@ FROM ${BUILD_FROM}
 ARG BUILD_ARCH
 ARG BUILD_VERSION
 
-# A small web server for the app's files.
-RUN apk add --no-cache nginx
+# A small web server for the app's files, and Python for the earthquake watch
+# (usr/local/bin/evra-quake, standard library only).
+RUN apk add --no-cache nginx python3
 
 # Start script and web server settings, then the Evra app itself
 # (tools/build_addon.py copies it into app/).
 COPY rootfs /
 COPY app /var/www/evra
-RUN chmod a+x /etc/services.d/evra/run /etc/services.d/evra/finish
+RUN chmod a+x /etc/services.d/evra/run /etc/services.d/evra/finish \n  /etc/services.d/evra-quake/run /etc/services.d/evra-quake/finish /usr/local/bin/evra-quake
 
 LABEL \
   io.hass.name="Evra" \

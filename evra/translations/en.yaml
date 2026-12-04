@@ -11,5 +11,11 @@ configuration:
       through Cloudflare Tunnel): Home Assistant's own https:// address, such as
       https://ha.example.com. Evra uses it when opened over https://; at home
       (http://<Pi>:8099, wall panels) it keeps talking to the Pi directly.
+  earthquake_watch:
+    name: Earthquake watch
+    description: >-
+      Reads AFAD's and Kandilli's lists of earthquakes and tells Home Assistant about
+      quakes felt at this home, for Evra's earthquake mode (Bildirimler > Deprem modu).
+      It reacts after a quake (AFAD publishes it within minutes); it is not an early warning.
 network:
   8099/tcp: Evra app (open this on phones, computers and the NS Panel)

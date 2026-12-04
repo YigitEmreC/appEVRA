@@ -521,6 +521,14 @@ export function createLiveBackend(hassUrl) {
       }
       return sub.close;
     },
+    // Fires a Home Assistant event (earthquake mode's test, js/quake.js). Needs an admin account.
+    async fireEvent(eventType, data = {}) {
+      try {
+        return await send({ type: 'fire_event', event_type: eventType, event_data: data });
+      } catch (e) {
+        throw new Error(/unauthor/i.test(e.message) ? 'Bunun için Home Assistant yönetici hesabıyla giriş yapılmalı' : e.message);
+      }
+    },
     // The hub's home location, which its own weather and sunrise/sunset follow (needs an admin login).
     haConfig() { return send({ type: 'get_config' }); },
     setTimeZone(tz) { return send({ type: 'config/core/update', time_zone: tz }); },

@@ -3114,3 +3114,19 @@ button.support-opt { font: inherit; text-align: left; cursor: pointer; width: 10
 .chat.live-on.has-peek .msg { scroll-margin-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + 370px); }
 .chat.live-on .proposal { scroll-margin-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + 300px); }
 .habit-card > .btn { align-self: flex-start; }
+
+/* ---- Earthquake mode (Bildirimler → Deprem modu, js/views/quake-ui.js) ---- */
+.quake-card .field { margin-top: 12px; }
+.quake-card .field label, .quake-card .field-label { font-weight: 600; color: var(--text); font-size: 13px; }
+.quake-status { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; color: var(--muted); }
+.quake-status .status-dot { flex: none; }
+.quake-last { margin: 4px 0 0; }
+.quake-last[hidden] { display: none; }
+.quake-note { display: flex; gap: 8px; align-items: flex-start; margin: 12px 0 0; padding: 10px 12px; border-radius: var(--radius-sm, 10px);
+  background: color-mix(in srgb, var(--warn) 12%, transparent); color: var(--text); line-height: 1.45; }
+.quake-note svg { flex: none; margin-top: 2px; color: var(--warn); }
+.quake-use { display: flex; flex-direction: column; gap: 8px; }
+.quake-use .check-field { color: var(--text); }
+.quake-use .check-field.muted { color: var(--muted); }
+.quake-use .check-field svg { flex: none; color: var(--muted); }
+.quake-card .btn-row { margin-top: 14px; }

@@ -1,0 +1,311 @@
+#!/usr/bin/env python3
+"""Evra's earthquake watch: part of the Evra add-on, running next to its web server.
+
+Every 30 seconds it reads AFAD's list of recent earthquakes (and Kandilli Observatory's
+every minute; whichever reports a quake first wins), works out how strongly each one was
+probably felt at the home, and tells Home Assistant about the ones felt there with the
+event `evra_earthquake`. Evra's earthquake mode (automations the app writes, js/quake.js)
+listens for it and does the rest: lights, blinds, the water valve, a siren, a notification.
+
+It reacts AFTER a quake: AFAD and Kandilli publish a quake one to five minutes after it
+happened. It is not an early warning, and must never be presented as one.
+
+The event's data:
+  id, source ("AFAD" or "Kandilli"), magnitude, depth_km, distance_km, latitude, longitude,
+  intensity  the estimated intensity at the home (Modified Mercalli, a whole number 3 to 12),
+  place, time (UTC, ISO 8601), title and message (Turkish, ready for a notification),
+  revised    true when a later report of a quake already announced made it stronger.
+
+It also keeps sensor.evra_quake_watch up to date ("ok" or "error", with the sources read,
+the last check and the last quake felt at the home), so the app can show the watch runs.
+
+Intensity is a rough estimate (Bakun & Wentworth, 1997):
+  MMI = 3.67 + 1.17 * M - 3.19 * log10(R), R = distance to the hypocentre in km.
+Good enough to tell "felt" from "strong"; not more.
+
+Started by s6 (etc/services.d/evra-quake/run) with Home Assistant's address through the
+Supervisor. To try it on a PC against the test hub (tools/test_hub):
+  python evra-quake --hass http://localhost:8123 --token <token> [--feed quakes.json] [--once]
+--feed reads AFAD-shaped quakes from a file instead of the internet.
+Standard library only: the add-on image has python3 and nothing else.
+"""
+import argparse
+import json
+import math
+import os
+import re
+import sys
+import time
+import urllib.request
+from datetime import datetime, timedelta, timezone
+
+AFAD = "https://deprem.afad.gov.tr/apiv2/event/filter"   # redirects to servisnet.afad.gov.tr
+KANDILLI = "http://www.koeri.boun.edu.tr/scripts/lst0.asp"
+AGENT = "Evra-HomeAssistant-addon"
+EVERY = 30              # seconds between AFAD checks
+KANDILLI_EVERY = 60     # seconds between Kandilli checks
+FRESH = 20 * 60         # older quakes are never announced (so a restart doesn't replay them)
+MIN_LEVEL = 3           # quakes estimated weaker than this at the home aren't announced
+STATUS_EVERY = 600      # seconds between status updates while nothing changes
+SAME_SECONDS = 150      # two reports this close in time and place are the same quake
+SAME_KM = 60
+TURKEY = timezone(timedelta(hours=3))  # Kandilli's clock; Turkey has had no summer time since 2016
+
+TITLES = {3: "Hafif bir deprem", 4: "Deprem hissedildi", 5: "Orta şiddette deprem", 6: "Güçlü deprem", 7: "Çok güçlü deprem"}
+
+
+def log(*parts):
+    print(time.strftime("%H:%M:%S"), *parts, flush=True)
+
+
+def http(url, data=None, token=None, timeout=15):
+    headers = {"User-Agent": AGENT}
+    body = None
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    if data is not None:
+        body = json.dumps(data, ensure_ascii=False).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=body, headers=headers)
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
+def km(lat1, lon1, lat2, lon2):
+    """Great-circle distance in km."""
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    a = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lon2 - lon1) / 2) ** 2
+    return 2 * 6371.0 * math.asin(math.sqrt(a))
+
+
+def intensity(mag, distance, depth):
+    """Estimated Modified Mercalli intensity at the home (1 to 12, not rounded)."""
+    r = max(math.hypot(distance, depth), 3.0)
+    return max(1.0, min(12.0, 3.67 + 1.17 * mag - 3.19 * math.log10(r)))
+
+
+def comma(x, digits=1):
+    return f"{x:.{digits}f}".replace(".", ",")
+
+
+# ---- the feeds ----
+
+def afad_place(e):
+    loc = str(e.get("location") or "").strip()
+    # "Akdeniz - [08.38 km] Samandağ (Hatay)" -> "Akdeniz, Samandağ (Hatay)"
+    loc = re.sub(r"\s*-\s*\[[^\]]*\]\s*", ", ", loc)
+    return loc or str(e.get("province") or "Bilinmeyen yer")
+
+
+def parse_afad(items):
+    out = []
+    for e in items or []:
+        try:
+            t = datetime.fromisoformat(str(e["date"]).replace("Z", ""))
+            out.append({
+                "id": f"AFAD-{e['eventID']}", "source": "AFAD",
+                "lat": float(e["latitude"]), "lon": float(e["longitude"]),
+                "depth": float(e.get("depth") or 10), "mag": float(e["magnitude"]),
+                "time": t.replace(tzinfo=timezone.utc),   # AFAD's times are UTC
+                "place": afad_place(e),
+            })
+        except (KeyError, TypeError, ValueError):
+            continue
+    return out
+
+
+def read_afad(now):
+    q = f"start={(now - timedelta(hours=2)):%Y-%m-%dT%H:%M:%S}&end={(now + timedelta(minutes=5)):%Y-%m-%dT%H:%M:%S}"
+    return parse_afad(json.loads(http(f"{AFAD}?{q}&minmag=2.5&orderby=timedesc&limit=200")))
+
+
+# 2026.12.04 09:03:51  35.9388   35.8532       17.0      -.-  3.8  3.9   DENIZGOREN-YAYLADAGI (HATAY)    İlksel
+KANDILLI_LINE = re.compile(
+    r"^(\d{4})\.(\d\d)\.(\d\d)\s+(\d\d):(\d\d):(\d\d)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+([\d.]+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(.+?)(?:\s{2,}|$)")
+
+
+def parse_kandilli(text, now):
+    out = []
+    for line in text.splitlines():
+        m = KANDILLI_LINE.match(line.strip())
+        if not m:
+            continue
+        y, mo, d, hh, mi, ss = (int(x) for x in m.groups()[:6])
+        t = datetime(y, mo, d, hh, mi, ss, tzinfo=TURKEY).astimezone(timezone.utc)
+        if now - t > timedelta(hours=2):
+            break  # newest first
+        mags = [float(x) for x in (m[12], m[11], m[10]) if re.fullmatch(r"\d+(\.\d+)?", x)]  # Mw, then ML, then MD
+        if not mags:
+            continue
+        out.append({
+            "id": f"KOERI-{y}{mo:02}{d:02}{hh:02}{mi:02}{ss:02}", "source": "Kandilli",
+            "lat": float(m[7]), "lon": float(m[8]), "depth": float(m[9]), "mag": mags[0],
+            "time": t, "place": m[13].strip().title(),
+        })
+    return out
+
+
+def read_kandilli(now):
+    return parse_kandilli(http(KANDILLI).decode("windows-1254", "replace"), now)
+
+
+# ---- the watch ----
+
+class Watch:
+    def __init__(self, hass, token, feed=None):
+        self.hass = hass.rstrip("/")
+        self.token = token
+        self.feed = feed
+        self.home = None          # (latitude, longitude, time zone)
+        self.home_at = 0
+        self.seen = {}            # quake id -> (level announced or None, when seen)
+        self.announced = []       # [(time, lat, lon, level)] of quakes announced, to match other reports of them
+        self.last = None          # the last quake felt at the home
+        self.read_ok = {}         # source -> when it was last read fine
+        self.next_kandilli = 0
+        self.error = None
+        self.state = None
+        self.status_at = 0
+
+    def api(self, path, data=None):
+        return http(f"{self.hass}/api/{path}", data, self.token)
+
+    def location(self):
+        if not self.home or time.time() - self.home_at > 600:
+            cfg = json.loads(self.api("config"))
+            self.home = (float(cfg["latitude"]), float(cfg["longitude"]), cfg.get("time_zone") or "Europe/Istanbul")
+            self.home_at = time.time()
+        return self.home
+
+    def read(self, now):
+        if self.feed:
+            with open(self.feed, encoding="utf-8") as f:
+                self.read_ok["test"] = time.time()
+                return parse_afad(json.load(f))
+        quakes, errors = [], []
+        try:
+            quakes += read_afad(now)
+            self.read_ok["AFAD"] = time.time()
+        except Exception as e:  # noqa: BLE001 - any failure: try the other source
+            errors.append(f"AFAD: {e}")
+        if time.time() >= self.next_kandilli or errors:
+            self.next_kandilli = time.time() + KANDILLI_EVERY
+            try:
+                quakes += read_kandilli(now)
+                self.read_ok["Kandilli"] = time.time()
+            except Exception as e:  # noqa: BLE001
+                errors.append(f"Kandilli: {e}")
+        self.error = "; ".join(errors)[:300] or None
+        if errors:
+            log("Couldn't read", self.error)
+        return quakes
+
+    def same_quake(self, q):
+        """The level announced for another report of this quake, if any."""
+        best = None
+        for t, lat, lon, level in self.announced:
+            if abs((q["time"] - t).total_seconds()) <= SAME_SECONDS and km(lat, lon, q["lat"], q["lon"]) <= SAME_KM:
+                best = max(best or 0, level)
+        return best
+
+    def check(self):
+        now = datetime.now(timezone.utc)
+        lat, lon, tz = self.location()
+        for q in sorted(self.read(now), key=lambda x: x["time"]):
+            distance = km(lat, lon, q["lat"], q["lon"])
+            level = int(intensity(q["mag"], distance, q["depth"]) + 0.5)
+            if level < MIN_LEVEL:
+                continue
+            fresh = (now - q["time"]).total_seconds() <= FRESH
+            before = self.seen.get(q["id"], (None, 0))[0]
+            if before is None:
+                before = self.same_quake(q)
+            if before is not None and level <= before:
+                continue
+            if not fresh:
+                # Felt, but too long ago to act on: remembered for the app, not announced.
+                if not self.last or q["time"].isoformat() > self.last["time"]:
+                    self.last = self.summary(q, distance, level)
+                self.seen[q["id"]] = (level, time.time())
+                continue
+            self.announce(q, distance, level, tz, revised=before is not None)
+        self.forget()
+        self.status()
+
+    def summary(self, q, distance, level):
+        return {"magnitude": round(q["mag"], 1), "distance_km": round(distance), "intensity": level,
+                "place": q["place"], "time": q["time"].strftime("%Y-%m-%dT%H:%M:%SZ"), "source": q["source"]}
+
+    def announce(self, q, distance, level, tz, revised):
+        local = local_time(q["time"], tz)
+        data = {
+            "id": q["id"], "source": q["source"], "magnitude": round(q["mag"], 1), "depth_km": round(q["depth"], 1),
+            "distance_km": round(distance), "latitude": q["lat"], "longitude": q["lon"], "intensity": level,
+            "place": q["place"], "time": q["time"].strftime("%Y-%m-%dT%H:%M:%SZ"), "revised": revised,
+            "title": TITLES[min(level, 7)],
+            "message": f"Büyüklük {comma(q['mag'])} · {round(distance)} km uzakta · {q['place']} · {local:%H:%M}",
+        }
+        self.api("events/evra_earthquake", data)  # if Home Assistant can't be reached, the next check tries again
+        log(f"Announced {q['id']}: M{q['mag']} {round(distance)} km away, intensity {level}{' (stronger report)' if revised else ''}")
+        self.seen[q["id"]] = (level, time.time())
+        self.announced.append((q["time"], q["lat"], q["lon"], level))
+        self.last = self.summary(q, distance, level)
+        self.status(force=True)
+
+    def forget(self):
+        cutoff = time.time() - 3 * 3600
+        self.seen = {k: v for k, v in self.seen.items() if v[1] > cutoff}
+        old = datetime.now(timezone.utc) - timedelta(hours=3)
+        self.announced = [a for a in self.announced if a[0] > old]
+
+    def status(self, force=False):
+        recent = sorted(s for s, at in self.read_ok.items() if time.time() - at < 300)
+        state = "ok" if recent else "error"
+        if not force and state == self.state and time.time() - self.status_at < STATUS_EVERY:
+            return
+        attrs = {
+            "friendly_name": "Evra deprem izleme", "icon": "mdi:waveform",
+            "sources": recent, "last_check": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "last_quake": self.last, "error": self.error,
+        }
+        try:
+            self.api("states/sensor.evra_quake_watch", {"state": state, "attributes": attrs})
+            self.state, self.status_at = state, time.time()
+        except Exception as e:  # noqa: BLE001 - Home Assistant restarting; the next check tries again
+            log("Couldn't update sensor.evra_quake_watch:", e)
+
+
+def local_time(t, tz):
+    try:
+        from zoneinfo import ZoneInfo
+        return t.astimezone(ZoneInfo(tz))
+    except Exception:  # noqa: BLE001 - no time zone data in the image
+        return t.astimezone(TURKEY)
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Evra's earthquake watch")
+    ap.add_argument("--hass", default="http://supervisor/core", help="Home Assistant's address (default: through the Supervisor)")
+    ap.add_argument("--token", default=os.environ.get("SUPERVISOR_TOKEN"), help="default: $SUPERVISOR_TOKEN")
+    ap.add_argument("--feed", help="read AFAD-shaped quakes from this JSON file instead of the internet (testing)")
+    ap.add_argument("--every", type=int, default=EVERY, help="seconds between checks")
+    ap.add_argument("--once", action="store_true", help="check once and stop")
+    args = ap.parse_args()
+    if not args.token:
+        sys.exit("No Home Assistant token: the add-on needs homeassistant_api: true (SUPERVISOR_TOKEN).")
+    watch = Watch(args.hass, args.token, args.feed)
+    log(f"Earthquake watch started ({'test feed ' + args.feed if args.feed else 'AFAD, Kandilli'})")
+    while True:
+        try:
+            watch.check()
+        except Exception as e:  # noqa: BLE001 - keep watching
+            watch.error = str(e)[:300]
+            log("Check failed:", e)
+            watch.status()
+        if args.once:
+            break
+        time.sleep(max(5, args.every))
+
+
+if __name__ == "__main__":
+    main()

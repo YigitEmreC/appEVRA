@@ -47,6 +47,28 @@ web engine needs an update (Android System WebView), or use a newer browser.
 
 - **Home Assistant address**: leave empty to use this Pi (port 8123). Fill it in
   only if devices reach Home Assistant at another address.
+- **Earthquake watch** (on by default): see below.
+
+## Earthquake watch
+
+Every 30 seconds the add-on reads AFAD's list of recent earthquakes (and Kandilli
+Observatory's every minute), estimates how strongly each was felt at this home
+(from Home Assistant's home location), and tells Home Assistant about the ones
+felt here: the event `evra_earthquake`. Evra's **earthquake mode** (in the app:
+Bildirimler > Deprem modu) decides what happens then: a notification, lights on,
+blinds open, the water valve closed, a siren.
+
+- It reacts **after** a quake: AFAD and Kandilli publish a quake one to five
+  minutes after it happens. It is not an early warning. During shaking: drop,
+  cover, hold on.
+- It needs Home Assistant's home location to be right (Settings > System >
+  General, or Evra's Settings > Konum ve hava durumu).
+- `sensor.evra_quake_watch` shows that it runs: `ok` or `error`, the sources it
+  could read, the last check and the last quake felt here.
+- The intensity is a rough estimate from the magnitude, distance and depth; the
+  ground under a building changes a lot.
+- Only the quake lists are fetched from the internet; nothing about the home is
+  sent anywhere.
 
 ## Outside the house: the Evra app on phones
 

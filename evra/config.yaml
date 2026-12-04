@@ -3,7 +3,7 @@
 # the commit v<version> (for example v0.1.0). GitHub builds the images
 # (.github/workflows/addon.yaml) and Home Assistant offers the update.
 name: Evra
-version: "0.1.1"
+version: "0.2.0"
 slug: evra
 description: The Evra smart home app, served from your Home Assistant for phones, computers and wall panels.
 url: https://github.com/YigitEmreC/appEVRA
@@ -24,6 +24,12 @@ ingress: true
 ingress_port: 8098
 panel_icon: mdi:home-heart
 panel_title: Evra
+# The earthquake watch (services.d/evra-quake) tells Home Assistant about quakes felt at the
+# home through Home Assistant's API (event evra_earthquake, sensor.evra_quake_watch).
+homeassistant_api: true
+options:
+  earthquake_watch: true
 schema:
   home_assistant_url: url?
   internet_home_assistant_url: url?
+  earthquake_watch: bool

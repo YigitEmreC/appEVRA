@@ -96,6 +96,7 @@ class World:
         self.pending_learn = {}     # device id -> finish(): a blaster waiting in remote.learn_command
         self.learned = {}           # "entity|device|command" -> "ir" | "rf" (learned codes)
         self.engine = None
+        self.api_states = set()     # states an add-on made over the REST API: not saved, like in Home Assistant
         self._save_task = None
         self.loop = None
 
@@ -105,6 +106,8 @@ class World:
         ctx = context or {"id": new_id(), "parent_id": None, "user_id": None}
         for fn in list(self.listeners):
             fn(event_type, data, ctx)
+        if self.engine and event_type != "state_changed":
+            self.engine.event_fired(event_type, data)
 
     def note(self, text):
         self.activity.append({"at": iso(), "text": text})
@@ -136,7 +139,7 @@ class World:
         cutoff = time.time() - HISTORY_KEEP
         data = {
             "v": 1,
-            "states": self.states, "devices": self.devices, "areas": self.areas, "entities": self.entities,
+            "states": {k: v for k, v in self.states.items() if k not in self.api_states}, "devices": self.devices, "areas": self.areas, "entities": self.entities,
             "automations": self.automations, "config_entries": self.config_entries,
             "history": {k: [r for r in v if r[0] >= cutoff] for k, v in self.history.items()},
             "network": self.network, "matter": self.matter, "cloud": self.cloud, "phone_app": self.phone_app,

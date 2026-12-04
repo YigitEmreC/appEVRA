@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0
+
+- Earthquake watch: reads AFAD and Kandilli every 30 to 60 seconds and tells Home Assistant
+  about quakes felt at the home (event `evra_earthquake`, `sensor.evra_quake_watch`), for
+  Evra's earthquake mode. Option `earthquake_watch` turns it off.
+- The add-on now uses Home Assistant's API (`homeassistant_api`) for that.
+
 ## 0.1.1
 
 - Cameras: live view, turning, photos and recordings on the Pi's SSD, several cameras.

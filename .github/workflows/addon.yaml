@@ -56,6 +56,8 @@ jobs:
           code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8099/.env)
           [ "$code" = "404" ] || { echo "::error::Hidden files must not be served (got $code)"; exit 1; }
           docker rm -f evra-test
+          # The earthquake watch's Python script runs in the image.
+          docker run --rm --entrypoint python3 evra-test:latest /usr/local/bin/evra-quake --help > /dev/null
 
       - name: The tag matches the version in evra/config.yaml
         if: startsWith(github.ref, 'refs/tags/v')
