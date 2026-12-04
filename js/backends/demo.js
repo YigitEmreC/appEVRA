@@ -46,7 +46,9 @@ function templatesFor(product) {
     case 'climate': return [{ domain: 'climate', suffix: '', label: '', state: 'heat', attrs: { current_temperature: 20.5, temperature: 21, min_temp: 5, max_temp: 30, target_temp_step: 0.5, hvac_modes: ['off', 'heat'], hvac_action: 'heating' } },
       ...(product.id === 'trv' ? [battery] : [])];
     case 'relay': return [{ domain: 'switch', suffix: '', label: '', state: 'off', attrs: {} }];
-    case 'ir': return [['ac_power', 'Klima gücü'], ['ac_temp_up', 'Klima sıcaklık artır'], ['ac_temp_down', 'Klima sıcaklık azalt'], ['tv_power', 'TV gücü'], ['tv_volume_up', 'TV sesi aç'], ['tv_volume_down', 'TV sesi kıs']]
+    // Tuya Local makes one remote entity that learns (supported_features 3: learn and delete).
+    case 'ir': if (product.integration === 'tuya_local') return [{ domain: 'remote', suffix: '', label: '', state: 'on', attrs: { supported_features: 3 } }];
+      return [['ac_power', 'Klima gücü'], ['ac_temp_up', 'Klima sıcaklık artır'], ['ac_temp_down', 'Klima sıcaklık azalt'], ['tv_power', 'TV gücü'], ['tv_volume_up', 'TV sesi aç'], ['tv_volume_down', 'TV sesi kıs']]
       .map(([suffix, label]) => ({ domain: 'button', suffix, label, state: 'unknown', attrs: {} }));
     case 'co2': return [{ domain: 'sensor', suffix: 'co2', label: 'CO₂', state: '640', attrs: { device_class: 'carbon_dioxide', unit_of_measurement: 'ppm', state_class: 'measurement' } }, temperature('22.1'), humidity('41')];
     case 'plug': return [
@@ -95,7 +97,8 @@ export function createDemoBackend() {
   const entities = new Map();
   const automations = new Map();   // config id -> config
   const scenes = new Map();
-  const log = new Map();           // entity_id -> [[iso, state]] recorded while running
+  const learnedKeys = new Set();   // "<remote entity>|<device>|<command>" taught to a learning IR module
+  const log = new Map();          // entity_id -> [[iso, state]] recorded while running
   const timers = [];
   const running = new Map();       // config id -> run context
   const flows = new Map();
@@ -237,6 +240,16 @@ export function createDemoBackend() {
     if (domain === 'esphome') {
       if (!/_send_raw$/.test(svc) || !Array.isArray(data.code) || !data.code.length) throw new Error(`esphome.${svc} örnek evde yok`);
       window.dispatchEvent(new CustomEvent('demo-ir', { detail: { service: svc, pulses: data.code.length } }));
+      return;
+    }
+    // A module that learns keys (Tuya Local): learning "hears" the key after a moment.
+    if (domain === 'remote' && (svc === 'learn_command' || svc === 'send_command')) {
+      const keyOf = (id) => `${id}|${data.device}|${data.command}`;
+      for (const id of ids) {
+        if (svc === 'learn_command') { await sleep(1500); learnedKeys.add(keyOf(id)); continue; }
+        if (!learnedKeys.has(keyOf(id))) throw new Error(`"${data.command}" bu modüle öğretilmedi`);
+        window.dispatchEvent(new CustomEvent('demo-ir', { detail: { service: `${id} ${data.command}`, pulses: 0 } }));
+      }
       return;
     }
     for (const id of ids) {
@@ -831,7 +844,8 @@ export function createDemoBackend() {
       const out = {};
       for (const id of states.keys()) out[id.split('.')[0]] ||= {};
       out.esphome = {};
-      for (const d of devices.values()) if (productForDevice(d)?.kind === 'ir') out.esphome[`${slug(d.name)}_send_raw`] = {};
+      const learns = (d) => [...entities.values()].some((e) => e.device_id === d.id && e.entity_id.startsWith('remote.'));
+      for (const d of devices.values()) if (productForDevice(d)?.kind === 'ir' && !learns(d)) out.esphome[`${slug(d.name)}_send_raw`] = {};
       return out;
     },
 

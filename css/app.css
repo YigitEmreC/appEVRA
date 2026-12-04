@@ -1169,6 +1169,13 @@ a.room-square:active { transform: scale(0.98); }
 .remote-manage > summary { cursor: pointer; display: flex; align-items: center; gap: 8px; font-weight: 650; font-size: 14px; color: var(--muted); }
 .remote-manage[open] { display: flex; flex-direction: column; gap: 10px; }
 .remote-module { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 650; color: var(--muted); }
+/* Learned remotes: keys not taught yet are faded and dashed; the key being taught blinks. */
+.ir-btn.unlearned { opacity: 0.45; outline: 1.5px dashed var(--muted); outline-offset: -4px; }
+.remote.teaching .ir-btn { outline: 1.5px dashed var(--accent); outline-offset: -4px; }
+.ir-btn.learning { opacity: 1; outline: 2px solid var(--accent); animation: ir-learn 1s ease-in-out infinite; }
+@keyframes ir-learn { 50% { transform: scale(0.94); } }
+@media (prefers-reduced-motion: reduce) { .ir-btn.learning { animation: none; } }
+.teach-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
 .remote-row.four { grid-template-columns: repeat(4, 1fr); }
 .colour-keys .key.colour { height: 30px; }
 .key.colour.red { background: #d9434b; } .key.colour.green { background: #3fae5a; } .key.colour.yellow { background: #e7c33b; } .key.colour.blue { background: #3b6fe0; }

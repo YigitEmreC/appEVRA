@@ -708,7 +708,7 @@ export const DETAILS = {
  "ir-remote": {
   "name": "Klima ve TV Kumandası (IR + RF433)",
   "category": "climate",
-  "catalogueModel": "Athom RF433 IR Remote (ESPHome, Wi-Fi) · alternatif: Broadlink RM4 mini",
+  "catalogueModel": "Tuya S01RF (Wi-Fi IR + RF433, Tuya Local) · alternatif: Athom RF433 IR (ESPHome), Broadlink RM4 Pro",
   "summary": "Kumandayla çalışan klimayı, televizyonu ve 433 MHz kumandalı cihazları (bazı panjur, tente ve garaj kapıları) akıllı hale getiren küçük verici. Kumandanın yaptığı her şeyi Evra yapar: klimayı uzaktan açma, sıcaklık ayarı, programlama.",
   "features": [
    "İçindeki Bluetooth aracısı, yakındaki Bluetooth cihazlarını da Evra'ya bağlar.",

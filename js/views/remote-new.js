@@ -1,12 +1,14 @@
 // Adding a remote (#/remotes/new): the kind of device, the IR module that will send its
 // signals, the brand, then a code set from the IR code database (IRDB). Each set can be
 // tried with its power key before it's chosen; all of the set's keys come with it.
+// A module that learns keys (Tuya S01RF, Broadlink) skips the brand and the code set: the remote
+// is saved with the usual keys of its kind, and each key is taught once on the Remotes screen.
 
 import { h, toast, saveSettings, fold } from '../util.js';
 import { icon } from '../icons.js';
 import { card } from '../components.js';
 import { whenConnected } from '../appdata.js';
-import { REMOTE_TYPES, remoteType, irModules, irdbIndex, irdbCodes, buildButtons, buttonCode, sendCode } from '../ir.js';
+import { REMOTE_TYPES, remoteType, irModules, irdbIndex, irdbCodes, buildButtons, buttonCode, sendCode, learnButtons } from '../ir.js';
 import { saveRemote } from '../remote-list.js';
 
 export function renderRemoteNew(root, cleanup) {
@@ -28,16 +30,28 @@ export function renderRemoteNew(root, cleanup) {
   const show = (key, on) => { sections[key].hidden = !on; };
 
   // ---- 1. the kind of device ----
-  const paintTypes = () => typeBox.replaceChildren(...REMOTE_TYPES.map((t) => h('button', {
+  // RF devices can only be learned, so their kind shows when a module learns.
+  const paintTypes = () => typeBox.replaceChildren(...REMOTE_TYPES.filter((t) => !t.learnOnly || st.modules.some((m) => m.learn)).map((t) => h('button', {
     type: 'button', role: 'radio', 'aria-checked': String(st.type === t.id), class: `room-chip${st.type === t.id ? ' active' : ''}`,
-    onclick: () => { st.type = t.id; st.brand = null; st.set = null; paintTypes(); paintModules(); paintBrands(); },
+    onclick: () => { st.type = t.id; st.brand = null; st.set = null; paintTypes(); paintModules(); route(); },
   }, icon(t.icon, 16), t.name)));
+
+  // Learning: the chosen module learns keys and can't send database codes (or it's an RF device).
+  const fits = (m) => (remoteType(st.type).learnOnly ? !!m.learn : !!(m.service || m.learn));
+  const learning = () => {
+    const m = st.modules.find((x) => x.id === st.module);
+    return !!m?.learn && (!m.service || !!remoteType(st.type).learnOnly);
+  };
+  function route() {
+    if (st.module && !st.modules.some((m) => m.id === st.module && fits(m))) st.module = null;
+    if (learning()) { show('brand', false); show('set', false); paintLearnName(); } else { show('name', false); paintBrands(); }
+  }
 
   // ---- 2. the IR module ----
   function paintModules() {
     show('module', !!st.type);
     if (!st.type) return;
-    const usable = st.modules.filter((m) => m.service);
+    const usable = st.modules.filter(fits);
     if (!st.modules.length) {
       moduleBox.replaceChildren(h('p', { class: 'muted' }, 'Evde henüz bir IR modülü yok. Kumandalar sinyali bir IR modülünden gönderir.'),
         h('a', { class: 'btn primary small', href: '#/devices/add/ir-remote' }, icon('plus', 14), 'IR modülü ekle'));
@@ -45,11 +59,38 @@ export function renderRemoteNew(root, cleanup) {
     }
     if (!st.module && usable.length === 1) st.module = usable[0].id;
     moduleBox.replaceChildren(
-      h('div', { class: 'list' }, st.modules.map((m) => h('label', { class: `list-row choice${m.service ? '' : ' disabled'}` },
-        h('input', { type: 'radio', name: 'ir-module', value: m.id, checked: st.module === m.id, disabled: !m.service, onchange: () => { st.module = m.id; paintSets(); } }),
-        h('span', { class: 'row-text' }, h('strong', null, m.name), h('small', null, m.service ? (m.room || 'Odasız') : 'Yazılımı güncellenmeli: her kodu gönderemiyor'))))),
+      h('div', { class: 'list' }, st.modules.map((m) => h('label', { class: `list-row choice${fits(m) ? '' : ' disabled'}` },
+        h('input', { type: 'radio', name: 'ir-module', value: m.id, checked: st.module === m.id, disabled: !fits(m), onchange: () => { st.module = m.id; st.set = null; route(); } }),
+        h('span', { class: 'row-text' }, h('strong', null, m.name), h('small', null,
+          !fits(m) ? (remoteType(st.type).learnOnly ? 'RF tuşlarını öğrenemiyor' : 'Yazılımı güncellenmeli: her kodu gönderemiyor')
+            : [m.room || 'Odasız', m.learn && !m.service ? 'tuşları öğrenir' : null].filter(Boolean).join(' · ')))))),
       usable.length ? h('p', { class: 'muted small' }, 'Modülü, kumandanın cihazını görebileceği odadakinden seçin.')
         : h('p', { class: 'hint warn' }, icon('alert', 16), 'Hiçbir IR modülü her kodu gönderemiyor. ESPHome\'da modüle Evra\'nın send_raw eylemini ekleyip yeniden yükleyin (ir-module-esphome.yaml).'));
+  }
+
+  // ---- learning module: name and save, the keys are taught afterwards ----
+  function paintLearnName() {
+    show('name', true);
+    const t = remoteType(st.type);
+    const buttons = learnButtons(st.type);
+    const name = h('input', { class: 'input', value: t.id === 'other' ? 'Kumanda' : t.name, maxlength: 30, 'aria-label': 'Kumanda adı' });
+    const save = h('button', { class: 'btn primary', type: 'button' }, icon('check', 16), 'Kumandayı kaydet');
+    save.addEventListener('click', async () => {
+      const n = name.value.trim();
+      if (!n) { toast('Kumandaya bir ad verin', 'error'); return; }
+      const remote = { id: `r-${Date.now().toString(36)}`, kind: 'learned', name: n, type: st.type, module: st.module, buttons, learned: [] };
+      save.disabled = true;
+      try {
+        await saveRemote(remote);
+        saveSettings({ remote: remote.id });
+        toast(`${n} eklendi. Şimdi tuşlarını öğretin.`);
+        location.hash = '#/remotes';
+      } catch (e) { toast(`Kaydedilemedi: ${e.message}`, 'error'); save.disabled = false; }
+    });
+    nameBox.replaceChildren(
+      h('p', { class: 'muted small' }, `Bu modül tuşları öğrenir: kumanda ${buttons.length} tuşla gelir (${buttons.slice(0, 4).map((b) => b.l).join(', ')}${buttons.length > 4 ? '…' : ''}). Kaydettikten sonra her tuşa bir kez dokunup gerçek kumandanın aynı tuşuna basarak öğretirsiniz; başka tuşları "Kumandayı düzenle"den ekleyebilirsiniz.`),
+      h('label', { class: 'field' }, h('span', null, 'Ad'), name),
+      h('div', { class: 'btn-row' }, save));
   }
 
   // ---- 3. the brand ----
@@ -162,5 +203,5 @@ export function renderRemoteNew(root, cleanup) {
       h('p', { class: 'muted small' }, 'Kodlar açık IR kod veritabanından (IRDB, github.com/probonopd/irdb) alınır; yalnızca seçtiğiniz markanın dosyası indirilir.')));
   Object.keys(sections).forEach((k) => show(k, false));
   paintTypes();
-  whenConnected().then(() => irModules()).then((m) => { if (!alive) return; st.modules = m; paintModules(); });
+  whenConnected().then(() => irModules()).then((m) => { if (!alive) return; st.modules = m; paintTypes(); paintModules(); if (st.type) route(); });
 }

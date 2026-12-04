@@ -252,8 +252,11 @@ export const PRODUCTS = [
   {
     id: 'ir-remote', category: 'climate', kind: 'ir', icon: 'remote',
     name: 'Kızılötesi Kumanda Alıcısı (TV ve Klima)', nameEn: 'IR remote receiver (TV and AC)',
-    model: 'Athom RF433 IR Remote (ESPHome) · alternatif: Broadlink RM4 mini, ESP32 / Pico W IR kiti', protocol: 'Wi-Fi (ESPHome)', pairing: 'flow', integration: 'esphome', match: ['Athom', 'RF433', 'rpipicow', 'esp32', 'RM4'],
-    pairHint: 'ESPHome cihazları genellikle kendiliğinden görünür; görünmezse cihazın IP adresini girin.',
+    // Since Dec 2026 the Tuya S01RF (IR + RF433) through Tuya Local: it learns keys (js/ir.js). ESPHome
+    // modules (Athom, Pico W) are still recognised and can send codes from the IR code database.
+    model: 'Tuya S01RF (Wi-Fi IR + RF433, Tuya Local) · alternatif: Athom RF433 IR (ESPHome), Broadlink RM4 Pro', protocol: 'Wi-Fi (yerel, Tuya Local)', pairing: 'cloud', integration: 'tuya_local',
+    match: ['S01RF', 'S11', 'Athom', 'RF433', 'rpipicow', 'esp32', 'RM4'],
+    note: "Home Assistant'ta Tuya Local ile bağlanır (teknisyen kurar; KURULUM.md 7g). Sonra Kumandalar → Kumanda ekle: tuşları gerçek kumandadan bir kez öğretirsiniz.",
   },
   {
     id: 'robot-vacuum', category: 'appliances', kind: 'vacuum', icon: 'vacuum',

@@ -114,15 +114,27 @@ async function sendActions() {
 }
 export function forgetServices() { services = null; }
 
-/** The home's IR modules: [{ id, name, room, service }] (service null: its firmware can't send any code yet). */
+// A module that learns keys instead (Tuya S01RF through Tuya Local, Broadlink): a Home Assistant
+// remote entity with the "learn command" feature. Each key is taught once from the original remote
+// and kept on Home Assistant under the Evra remote's id (remote.learn_command / send_command).
+const LEARN_FEATURE = 1; // RemoteEntityFeature.LEARN_COMMAND
+const learner = (deviceId) => [...store.entities.values()].find((e) => e.device_id === deviceId && e.entity_id.startsWith('remote.')
+  && (Number(store.get(e.entity_id)?.attributes?.supported_features) & LEARN_FEATURE))?.entity_id || null;
+
+/**
+ * The home's IR modules: [{ id, name, room, service, learn }]. service: its "send any code" action
+ * (null: its firmware can't send database codes yet); learn: its remote entity, when it learns keys.
+ */
 export async function irModules() {
   const actions = await sendActions();
-  const devs = userDevices().filter((d) => productForDevice(d)?.kind === 'ir');
+  const devs = userDevices().filter((d) => productForDevice(d)?.kind === 'ir' || learner(d.id));
+  const esp = devs.filter((d) => !learner(d.id));
   return devs.map((d) => {
+    const learn = learner(d.id);
     const names = [d.name, d.name_by_user].filter(Boolean).map(slugify);
     let service = actions.find((a) => names.some((n) => a === `${n}_send_raw`)) || null;
-    if (!service && devs.length === 1 && actions.length === 1) service = actions[0];
-    return { id: d.id, name: deviceName(d), room: areaName(d.area_id), service };
+    if (!service && !learn && esp.length === 1 && actions.length === 1) service = actions[0];
+    return { id: d.id, name: deviceName(d), room: areaName(d.area_id), service, learn };
   });
 }
 
@@ -130,6 +142,36 @@ export async function irModules() {
 export async function sendCode(module, code) {
   if (!module?.service) throw new Error('Bu IR modülü her kodu gönderemiyor; yazılımı güncellenmeli');
   return store.call('esphome', module.service, null, { code: encode(code) });
+}
+
+/** Teaches a learning module one key of a remote; resolves once learned (the person has 30 s). */
+export function learnKey(module, remote, command) {
+  const data = { device: remote.id, command, ...(remote.type === 'rf' ? { command_type: 'rf' } : {}) };
+  return store.backend.callService('remote', 'learn_command', data, { entity_id: module.learn }, 45000);
+}
+
+/** Sends a learned key (throws, with a toast already shown, when it fails). */
+export function sendLearned(module, remote, command) {
+  return store.call('remote', 'send_command', module.learn, { device: remote.id, command });
+}
+
+// The keys a learned remote starts with, by kind (more can be added under "Kumandayı düzenle").
+const LEARN_KEYS = {
+  tv: ['power', 'input', 'mute', 'vol_up', 'vol_down', 'ch_up', 'ch_down', 'up', 'down', 'left', 'right', 'ok', 'back', 'home', 'menu',
+    'd1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7', 'd8', 'd9', 'd0'],
+  ac: ['power', 'temp_up', 'temp_down', 'mode', 'fan_speed', 'swing', 'timer'],
+  fan: ['power', 'fan_speed', 'swing', 'timer'],
+  audio: ['power', 'input', 'mute', 'vol_up', 'vol_down'],
+  projector: ['power', 'input', 'up', 'down', 'left', 'right', 'ok', 'back', 'menu'],
+  media: ['power', 'up', 'down', 'left', 'right', 'ok', 'back', 'home', 'play', 'pause', 'stop', 'rewind', 'forward'],
+  light: ['power_on', 'power_off'],
+  other: ['power'],
+};
+const RF_KEYS = [['open', 'Yukarı / Aç'], ['stop', 'Durdur'], ['close', 'Aşağı / Kapat']];
+/** Buttons of a new learned remote: [{ k, l, c }] (k: key or 'x' for an extra, c: its learned command). */
+export function learnButtons(type) {
+  if (type === 'rf') return RF_KEYS.map(([c, l]) => ({ k: 'x', l, c }));
+  return (LEARN_KEYS[type] || LEARN_KEYS.other).map((k) => ({ k, l: KEY_INFO[k].label, c: k }));
 }
 
 // ---- the IR code database (IRDB) ------------------------------------------------------
@@ -145,6 +187,7 @@ export const REMOTE_TYPES = [
   { id: 'projector', name: 'Projektör', icon: 'film', folders: /projector/i },
   { id: 'media', name: 'Medya kutusu', icon: 'play', folders: /dvd|cable box|satellite|apple tv|dvr|media|blu-?ray|tv ?box/i },
   { id: 'light', name: 'Işık', icon: 'bulb', folders: /light/i },
+  { id: 'rf', name: 'RF (tente, perde, kapı)', icon: 'remote', folders: /^$/, learnOnly: true },
   { id: 'other', name: 'Diğer', icon: 'remote', folders: /./ },
 ];
 export const remoteType = (id) => REMOTE_TYPES.find((t) => t.id === id) || REMOTE_TYPES[REMOTE_TYPES.length - 1];
