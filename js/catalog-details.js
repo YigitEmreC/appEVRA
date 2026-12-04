@@ -708,19 +708,18 @@ export const DETAILS = {
  "ir-remote": {
   "name": "Klima ve TV Kumandası (IR + RF433)",
   "category": "climate",
-  "catalogueModel": "Tuya S01RF (Wi-Fi IR + RF433, Tuya Local) · alternatif: Novato WAK-04, Broadlink RM4 Pro",
+  "catalogueModel": "Tuya S01RF (Wi-Fi IR + RF433, Tuya Local)",
   "summary": "Kumandayla çalışan klimayı, televizyonu ve 433 MHz kumandalı cihazları (bazı panjur, tente ve garaj kapıları) akıllı hale getiren küçük verici. Kumandanın yaptığı her şeyi Evra yapar: klimayı uzaktan açma, sıcaklık ayarı, programlama.",
   "features": [
-   "İçindeki Bluetooth aracısı, yakındaki Bluetooth cihazlarını da Evra'ya bağlar.",
    "Kızılötesi (IR) ve 433 MHz sinyal öğrenir ve gönderir",
-   "İnternet olmadan yerel çalışır (ESPHome)",
-   "Bluetooth aracısı: akıllı kettle gibi cihazları bağlar",
-   "USB-C ile beslenir"
+   "Marka kod veritabanından ya da kendi kumandanızdan tuş öğrenerek kurulur",
+   "İnternet olmadan yerel çalışır (Tuya Local)",
+   "USB ile beslenir"
   ],
   "setup": [
    "Verici klimayı ve TV'yi görecek şekilde rafa ya da duvara yerleştirilir ve USB-C ile beslenir.",
-   "Wi-Fi'ye bağlanır; ESPHome hazır yüklü geldiği için Merkez onu kendiliğinden bulur.",
-   "Klimanın, TV'nin ya da 433 MHz kumandanın tuşları cihaza öğretilir ve odadaki sıcaklık sensörüyle eşleştirilir."
+   "Smart Life uygulamasıyla Wi-Fi'ye (2,4 GHz) bağlanır, ardından Merkez'e Tuya Local ile eklenir.",
+   "Kumandalar ekranından TV'nin ve klimanın markası seçilir ya da tuşlar kendi kumandasından öğretilir; 433 MHz kumandaların tuşları öğretilir."
   ],
   "howItWorks": "Verici, kumandanın gönderdiği sinyalin aynısını gönderir. Klima komutu aldığını geri bildirmez; Evra durumu oda sıcaklığından takip eder.",
   "examples": [
@@ -738,11 +737,11 @@ export const DETAILS = {
    },
    {
     "problem": "Kumandada olan bir tuş Evra'da yok",
-    "solution": "Eksik tuş kodu Evra destek tarafından cihaza öğretilir."
+    "solution": "Kumandalar → Kumandayı düzenle → Tuşları öğret ve düzelt ekranından eksik tuş kendi kumandanızdan öğretilir."
    },
    {
     "problem": "Cihaz çevrimdışı görünüyor",
-    "solution": "USB-C adaptörü ve Wi-Fi sinyali kontrol edilir; cihaz yönlendiriciden çok uzaksa yeri değiştirilir."
+    "solution": "USB adaptörü ve Wi-Fi sinyali kontrol edilir; cihaz yönlendiriciden çok uzaksa yeri değiştirilir. Tuya uygulamasında yeniden eşleştirilmemelidir."
    }
   ],
   "evraSays": "Salon 28 °C'ye çıktı ve evde kimse yok. Eve gelmenize 15 dakika kala klimayı 24 °C'de açacağım."
@@ -1236,7 +1235,7 @@ export const DETAILS = {
   ],
   "setup": [
    "Kettle mutfakta prize takılır ve Xiaomi Home uygulamasına Bluetooth ile eklenir.",
-   "Merkez Bluetooth menzili dışındaysa mutfağa yakın bir Bluetooth aracısı (örneğin Athom vericisi) konur.",
+   "Merkez Bluetooth menzili dışındaysa mutfağa yakın bir Bluetooth aracısı (ESPHome Bluetooth proxy) konur.",
    "Merkez'e eklenir ve sık kullanılan sıcaklıklar tanımlanır."
   ],
   "howItWorks": "Kettle Bluetooth ile bağlanır ve bağlantısı sınırlıdır. Evra su sıcaklığını ve durumu görür; uzaktan ısıtma ise ancak kettle'ın üzerindeki tuşa önce bir kez basıldıysa çalışır.",

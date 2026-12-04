@@ -3130,3 +3130,14 @@ button.support-opt { font: inherit; text-align: left; cursor: pointer; width: 10
 .quake-use .check-field.muted { color: var(--muted); }
 .quake-use .check-field svg { flex: none; color: var(--muted); }
 .quake-card .btn-row { margin-top: 14px; }
+
+/* Bildirimler → Acil durum uyarıları (js/home-care.js safetyCard) */
+.safety-card { border-color: color-mix(in srgb, var(--danger) 35%, var(--line)); }
+.safety-card .card-icon { color: var(--danger); background: color-mix(in srgb, var(--danger) 16%, var(--card)); }
+.safety-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.safety-list li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px; background: var(--card-2); }
+.safety-icon { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; flex: none; color: var(--danger); background: color-mix(in srgb, var(--danger) 14%, transparent); }
+.safety-icon.moisture { color: var(--cool); background: color-mix(in srgb, var(--cool) 14%, transparent); }
+.safety-name { flex: 1; min-width: 0; display: flex; flex-direction: column; font-weight: 650; font-size: 14px; }
+.safety-name small { color: var(--muted); font-weight: 500; font-size: 12px; }
+.safety-kind { font-size: 12px; font-weight: 650; color: var(--muted); white-space: nowrap; }

@@ -14,7 +14,7 @@ import { h, toast } from '../util.js';
 import { icon } from '../icons.js';
 import { card, toggle } from '../components.js';
 import { pushState, enablePush, disablePush, showHere, pushEntities, waitForPushEntity } from '../push.js';
-import { alertsCard, refreshAlerts } from '../home-care.js';
+import { alertsCard, safetyCard, refreshAlerts } from '../home-care.js';
 import { quakeCard } from './quake-ui.js';
 import { SCENES, saveScene, loadScenes } from '../scenes.js';
 import { renderCameraNotify } from './camera-notify-ui.js';
@@ -277,6 +277,7 @@ export function renderNotifications(root, cleanup, { params = [] } = {}) {
   root.replaceChildren(
     tabsBar('general'),
     deviceNotifyCard(cleanup),
+    safetyCard(),
     installCard(),
     alertsCard(),
     quakeCard(cleanup),

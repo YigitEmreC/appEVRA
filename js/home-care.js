@@ -7,11 +7,12 @@
 //     Premium plans). Needs Home Assistant 2025.1 or newer.
 // Nothing here goes through the assistant; it's plain Home Assistant.
 
-import { store } from './store.js';
+import { store, userDevices, deviceEntities, deviceName, areaName } from './store.js';
+import { productForDevice } from './catalog.js';
 import { h, toast, loadSettings, saveSettings } from './util.js';
 import { icon } from './icons.js';
 import { card, toggle } from './components.js';
-import { notifyActions } from './notify-links.js';
+import { notifyActions, notifyNow } from './notify-links.js';
 import { member, plansUrl, canUseAssistant } from './account.js';
 import { SUMMARY_ID } from './ai-summary.js';
 import { AI_CONSENT_VERSION } from './legal.js';
@@ -57,7 +58,63 @@ function offOnPurpose(ids) {
   return `{% set p = ${JSON.stringify(map)} %}{% set ns = namespace(off=false) %}{% for s in p.get(trigger.entity_id, []) %}{% if is_state(s[0], s[1]) %}{% set ns.off = true %}{% endif %}{% endfor %}{{ not ns.off }}`;
 }
 
+// ---- safety alerts: every detector and panic button, one switch (Bildirimler → Acil durum uyarıları) ----
+
+// Binary sensor device class → what it is and what to tell the household.
+const SAFETY = {
+  smoke: { name: 'Duman', icon: 'smoke', what: 'duman algılandı', title: 'Duman algılandı', advice: "Yangın varsa evi terk edin ve 112'yi arayın." },
+  gas: { name: 'Gaz', icon: 'alert', what: 'gaz algılandı', title: 'Gaz kaçağı', advice: "Ateş yakmayın, elektrik düğmelerine dokunmayın, pencereleri açın ve 187'yi arayın." },
+  carbon_monoxide: { name: 'Karbonmonoksit', icon: 'alert', what: 'karbonmonoksit algılandı', title: 'Karbonmonoksit', advice: "Pencereleri açın, evi terk edin ve 112'yi arayın." },
+  moisture: { name: 'Su kaçağı', icon: 'droplet', what: 'su algılandı', title: 'Su kaçağı', advice: 'Vanayı kapatın ve suyun nereden geldiğine bakın.' },
+  sos: { name: 'Acil düğmesi', icon: 'sos', what: 'acil yardım düğmesine basıldı', title: 'Acil yardım düğmesi', advice: 'Hemen arayın ya da yanına gidin.' },
+};
+
+/** The home's detectors and panic buttons: [{ device, kind, entities }]. */
+export function safetyDevices() {
+  const out = [];
+  for (const d of userDevices()) {
+    const ents = deviceEntities(d.id).filter((e) => !e.hidden_by).map((e) => e.entity_id);
+    for (const kind of ['smoke', 'gas', 'carbon_monoxide', 'moisture']) {
+      const ids = ents.filter((id) => id.startsWith('binary_sensor.') && store.get(id)?.attributes?.device_class === kind);
+      if (ids.length) out.push({ device: d, kind, entities: ids });
+    }
+    // Panic buttons (catalogue "sos"): Zigbee buttons send zha_event; newer ones also have an event entity.
+    if (productForDevice(d)?.id === 'sos') out.push({ device: d, kind: 'sos', entities: ents.filter((id) => id.startsWith('event.')) });
+  }
+  return out;
+}
+
+const SAFETY_ID = 'evra_alert_safety';
+// The device's name and room, from a state trigger (entity) or a zha_event (device).
+const WHO = "{% set d = trigger.event.data.device_id if trigger.platform == 'event' else device_id(trigger.entity_id) %}"
+  + "{% set n = (device_attr(d, 'name_by_user') or device_attr(d, 'name')) if d else trigger.to_state.name %}{% set a = area_name(d) if d else none %}"
+  + "{{ n }}{% if a %} ({{ a }}){% endif %}";
+
+function safetyConfig() {
+  const list = safetyDevices();
+  if (!list.length) throw new Error('Evde dedektör ya da acil düğmesi yok');
+  const triggers = [];
+  for (const [kind, s] of Object.entries(SAFETY)) {
+    const mine = list.filter((x) => x.kind === kind);
+    const ids = mine.flatMap((x) => x.entities);
+    if (kind === 'sos') {
+      for (const x of mine) triggers.push({ trigger: 'event', event_type: 'zha_event', event_data: { device_id: x.device.id }, id: kind });
+      if (ids.length) triggers.push({ trigger: 'state', entity_id: ids, not_from: ['unavailable', 'unknown'], id: kind });
+    } else if (ids.length) triggers.push({ trigger: 'state', entity_id: ids, from: 'off', to: 'on', id: kind });
+  }
+  return {
+    alias: 'Evra: acil durum uyarıları', description: 'Evra uygulaması kurdu (Bildirimler → Acil durum uyarıları).', mode: 'parallel', max: 20,
+    triggers,
+    actions: [{ choose: Object.entries(SAFETY).map(([kind, s]) => ({
+      conditions: [{ condition: 'trigger', id: kind }],
+      sequence: tell(s.title, `${WHO}: ${s.what}. ${s.advice}`),
+    })) }],
+  };
+}
+
 const ALERTS = [
+  // Shown in its own card (safetyCard), kept here so refreshAlerts re-saves it with new devices.
+  { id: SAFETY_ID, own: true, title: 'Acil durum uyarıları', config: safetyConfig },
   {
     id: 'evra_auto_reconnect', title: 'Kopan cihazları yeniden bağla',
     hint: 'Bir cihaz 5 dakika ulaşılamaz kalırsa (gece modem yeniden başlayınca kopan ampuller gibi) sistem onu kendiliğinden yeniden bağlar ve bir saat boyunca denemeye devam eder; olmazsa size haber verir. Yeni cihaz ekledikten sonra bunu bir kez kapatıp açın.',
@@ -163,7 +220,7 @@ export async function refreshAlerts() {
 }
 
 export function alertsCard() {
-  const rows = ALERTS.map((a) => {
+  const rows = ALERTS.filter((a) => !a.own).map((a) => {
     const sw = toggle(a.title, async (on) => {
       const b = store.backend;
       try {
@@ -190,6 +247,44 @@ export function alertsCard() {
   return card({ title: 'Akıllı uyarılar', iconName: 'bell' },
     h('p', { class: 'muted small' }, 'Ev kendisi haber verir: uygulama kapalıyken de çalışır. Telefonlara gelmesi için bu cihazda Bildirimler açık olmalı; uyarılar Home Assistant\'ın bildirimlerinde de görünür.'),
     ...rows.map((r) => r.row));
+}
+
+/** Bildirimler → Acil durum uyarıları: one switch for every detector and panic button. */
+export function safetyCard() {
+  const list = safetyDevices();
+  const status = h('small');
+  const sw = toggle('Acil durum uyarıları', async (on) => {
+    const b = store.backend;
+    try {
+      if (!b) throw new Error('Uygulama eve bağlı değil');
+      if (on) { await b.saveAutomation(SAFETY_ID, safetyConfig()); toast('Acil durum uyarıları açıldı'); }
+      else { await b.deleteAutomation(SAFETY_ID); toast('Acil durum uyarıları kapatıldı'); }
+    } catch (e) { toast(`Acil durum uyarıları: ${e.message}`, 'error'); }
+    refresh();
+  });
+  async function refresh() {
+    let on = false;
+    try { on = Boolean(await store.backend?.fetchAutomationConfig(SAFETY_ID)); } catch { on = false; }
+    sw.set(on, !store.backend || (!list.length && !on));
+    status.textContent = !list.length ? 'Evde henüz dedektör ya da acil düğmesi yok.'
+      : on ? `Açık: ${list.length} cihaz izleniyor. Bir şey algılanınca bildirimi açık bütün telefonlara hemen haber gider.`
+        : 'Kapalı: dedektörler çalar ama telefonlara haber gitmez.';
+  }
+  refresh();
+  const test = h('button', { class: 'btn small', type: 'button', disabled: !list.length }, icon('bell', 16), 'Deneme uyarısı gönder');
+  test.addEventListener('click', async () => {
+    await notifyNow('Acil durum uyarısı (deneme)', 'Bu bir denemedir. Gerçek bir uyarıda ne algılandığı ve hangi odada olduğu burada yazar.');
+    toast('Deneme gönderildi; bildirimi açık telefonlara gelmeli');
+  });
+  return card({ title: 'Acil durum uyarıları', iconName: 'alert', className: 'safety-card' },
+    h('div', { class: 'setting-row' }, h('div', { class: 'setting-text' }, h('strong', null, 'Duman, gaz, su kaçağı ve acil düğmesi'), status), sw),
+    list.length ? h('ul', { class: 'safety-list' }, list.map((x) => h('li', null,
+      h('span', { class: `safety-icon ${x.kind}` }, icon(SAFETY[x.kind].icon, 16)),
+      h('span', { class: 'safety-name' }, deviceName(x.device), areaName(x.device.area_id) ? h('small', null, areaName(x.device.area_id)) : null),
+      h('span', { class: 'safety-kind' }, SAFETY[x.kind].name))))
+      : h('a', { class: 'btn ghost small', href: '#/devices/add' }, icon('plus', 16), 'Dedektör ya da acil düğmesi ekle'),
+    list.length ? h('p', { class: 'muted small' }, 'Yeni bir dedektör eklediğinizde uygulama onu bir sonraki açılışta kendiliğinden listeye alır.') : null,
+    h('div', { class: 'btn-row' }, test));
 }
 
 // ---- automatic backups ----
