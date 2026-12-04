@@ -214,6 +214,7 @@ function codeRemote(r, modules) {
   const key = (k, cls = 'key', opts = {}) => {
     const b = typeof k === 'string' ? byKey.get(k) : k;
     if (!b) return null;
+    if (b.k === 'power') cls += ' danger';
     const info = keyInfo(b.k);
     const label = b.l || info?.label || b.k;
     const el = h('button', { class: `ir-btn ${cls}`, type: 'button', 'aria-label': label, title: label, disabled: !canSendButton(m, b) },
@@ -227,29 +228,32 @@ function codeRemote(r, modules) {
   };
   const row = (keys, cls) => {
     const kids = keys.map((k) => key(k)).filter(Boolean);
-    return kids.length ? h('div', { class: `remote-row ${cls || (kids.length >= 5 ? 'five' : kids.length === 4 ? 'four' : kids.length === 2 ? 'two' : 'three')}` }, kids) : null;
+    return kids.length ? h('div', { class: `remote-row fill ${cls || ''}` }, kids) : null;
   };
   const has = (...ks) => ks.some((k) => byKey.has(k));
   const digits = ['d1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7', 'd8', 'd9'];
   const t = remoteType(r.type);
+  const vol = has('vol_up', 'vol_down');
   return card({ title: remoteName(r), iconName: t.icon, className: 'remote code-remote',
     extra: h('span', { class: 'remote-module' }, icon('remote', 14), m ? m.name : 'Modül yok') },
   why ? h('p', { class: 'hint warn' }, icon('alert', 16), why) : null,
   r.buttons.length ? null : h('div', { class: 'empty small' }, icon('remote', 24), h('p', null, 'Bu kumandanın henüz tuşu yok.'),
     h('a', { class: 'btn primary small', href: `#/remotes/keys/${encodeURIComponent(r.id)}` }, icon('remote', 14), 'Tuşları kumandanızdan öğretin')),
-  row(['power', 'input', 'mute', 'netflix', 'youtube'].filter((k) => byKey.has(k))),
+  row(['power', 'input', vol ? null : 'mute', 'netflix', 'youtube'].filter((k) => byKey.has(k))),
   row(['power_on', 'power_off'].filter((k) => byKey.has(k)), 'two'),
   row(['back', 'home', 'menu', 'exit', 'info', 'guide'].filter((k) => byKey.has(k))),
   has('up', 'down', 'left', 'right', 'ok') ? h('div', { class: 'dpad' },
     key('up', 'dp up', { size: 28 }), key('left', 'dp left', { size: 28 }), key('ok', 'dp ok', { text: 'OK' }),
     key('right', 'dp right', { size: 28 }), key('down', 'dp down', { size: 28 })) : null,
+  // Volume | mute | channel, like a real remote; an empty cell keeps the middle centred.
   has('vol_up', 'vol_down', 'ch_up', 'ch_down') ? h('div', { class: 'rockers' },
-    has('vol_up', 'vol_down') ? h('div', { class: 'rocker' }, key('vol_up', 'rk'), h('span', { class: 'rocker-label' }, 'SES'), key('vol_down', 'rk')) : null,
-    has('ch_up', 'ch_down') ? h('div', { class: 'rocker' }, key('ch_up', 'rk'), h('span', { class: 'rocker-label' }, 'KNL'), key('ch_down', 'rk')) : null) : null,
+    vol ? h('div', { class: 'rocker' }, key('vol_up', 'rk'), h('span', { class: 'rocker-label' }, 'SES'), key('vol_down', 'rk')) : h('span'),
+    (vol && key('mute', 'key mute')) || h('span'),
+    has('ch_up', 'ch_down') ? h('div', { class: 'rocker' }, key('ch_up', 'rk'), h('span', { class: 'rocker-label' }, 'KNL'), key('ch_down', 'rk')) : h('span')) : null,
   has('temp_up', 'temp_down') ? h('div', { class: 'temp-keys' },
     key('temp_down', 'key big cool', { size: 30 }), h('span', { class: 'temp-keys-label' }, 'Sıcaklık'), key('temp_up', 'key big warm', { size: 30 })) : null,
   row(['mode', 'fan_speed', 'swing', 'timer', 'sleep'].filter((k) => byKey.has(k))),
-  row(['rewind', 'play', 'pause', 'stop', 'forward'].filter((k) => byKey.has(k)), 'five'),
+  row(['rewind', 'play', 'pause', 'stop', 'forward'].filter((k) => byKey.has(k))),
   row(['prev', 'record', 'next'].filter((k) => byKey.has(k))),
   has('red', 'green', 'yellow', 'blue') ? h('div', { class: 'remote-row four colour-keys' },
     ['red', 'green', 'yellow', 'blue'].map((c) => key(c, `key colour ${c}`, { icon: false, text: ' ' }))) : null,

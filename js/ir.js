@@ -5,8 +5,8 @@
 //   esphome: Evra's own firmware (the Pico kit): its action `send_raw` (Home Assistant
 //            shows it as esphome.<module>_send_raw, taking `code`: pulse lengths in µs,
 //            marks positive and spaces negative, 38 kHz) and the event esphome.ir_received;
-//   remote:  a ready-made blaster with a Home Assistant `remote` entity, such as the Novato
-//            WAK-04 (Tuya IR + RF 433 MHz) through Tuya Local, or a Broadlink. Codes go out
+//   remote:  a ready-made blaster with a Home Assistant `remote` entity, such as the Tuya
+//            S01RF (IR + RF 433 MHz) through Tuya Local, or a Broadlink. Codes go out
 //            as remote.send_command with "b64:" + the blaster's own format (tuyaCode /
 //            broadlinkCode); keys are learned with remote.learn_command, which keeps the
 //            code in Home Assistant, and are sent back by name ({ stored }). RF keys
@@ -193,35 +193,25 @@ const toB64 = (bytes) => btoa(String.fromCharCode(...bytes));
 const fromB64 = (text) => Uint8Array.from(atob(String(text).replace(/^b64:/, '')), (c) => c.charCodeAt(0));
 
 /**
- * Tuya's IR code (the Novato and other Tuya blasters, Tuya Local's "b64:" codes): every
- * duration as a little-endian 16-bit number of µs, then FastLZ (level 1). Literal blocks
- * only (a header byte of length-1, then up to 32 bytes) are valid FastLZ, so no real
- * compression is needed to make one. Durations over 65 ms are cut to 65535 µs.
+ * Tuya Wi-Fi IR code (Tuya Local's "b64:" codes, the S01RF / S11 and other Wi-Fi blasters):
+ * every duration as an unsigned little-endian 16-bit number of µs, uncompressed (tinytuya's
+ * pulses_to_base64, as Tuya Local's own infrared entity sends). FastLZ is only for Zigbee
+ * blasters: sent here, the device reads its block headers as pulses and the TV ignores it.
+ * Like Tuya Local: gaps over 50 ms become 50 ms, and an odd list gets a last 5 ms gap.
  */
 export function tuyaCode(pulses) {
-  const bytes = [];
-  for (const v of pulses) { const u = Math.min(65535, Math.abs(Math.round(v))); bytes.push(u & 255, u >> 8); }
-  const out = [];
-  for (let i = 0; i < bytes.length; i += 32) { const chunk = bytes.slice(i, i + 32); out.push(chunk.length - 1, ...chunk); }
-  return toB64(out);
+  const raw = pulses.map((v) => Math.min(50000, Math.abs(Math.round(v))));
+  if (raw.length % 2) raw.push(5000);
+  return toB64(raw.flatMap((u) => [u & 255, u >> 8]));
 }
 
-/** A Tuya IR code back into pulses (marks positive, spaces negative). */
+/** A Tuya Wi-Fi IR code back into pulses (marks positive, spaces negative). */
 export function tuyaPulses(code) {
-  const inp = fromB64(code);
-  const out = [];
-  let i = 0;
-  while (i < inp.length) {
-    const head = inp[i++];
-    let len = head >> 5;
-    if (!len) { const n = (head & 31) + 1; for (let k = 0; k < n && i < inp.length; k++) out.push(inp[i++]); continue; }
-    if (len === 7) len += inp[i++];
-    len += 2;
-    const dist = ((head & 31) << 8 | inp[i++]) + 1;
-    for (let k = 0; k < len; k++) out.push(out[out.length - dist]);
-  }
+  let c = String(code).replace(/^b64:/, '');
+  if (c.length % 4 === 1 && c[0] === '1') c = c.slice(1); // learned codes may carry Tuya's leading "1"
+  const b = fromB64(c);
   const pulses = [];
-  for (let k = 0; k + 1 < out.length; k += 2) pulses.push((out[k] | out[k + 1] << 8) * (pulses.length % 2 ? -1 : 1));
+  for (let k = 0; k + 1 < b.length; k += 2) pulses.push((b[k] | b[k + 1] << 8) * (pulses.length % 2 ? -1 : 1));
   return pulses;
 }
 

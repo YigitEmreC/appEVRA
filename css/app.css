@@ -551,6 +551,17 @@ p { margin: 0; }
 .digit.zero { grid-column: 2; }
 .temp-keys { display: flex; align-items: center; justify-content: space-around; padding: 8px 0; }
 .temp-keys-label { color: var(--muted); font-weight: 650; font-size: 13px; }
+/* Learned / database remotes (code-remote): a remote-sized face, rows that always fill evenly,
+   and the moving background blurred behind it so the keys stay readable. */
+.code-remote { max-width: 420px; width: 100%; margin: 0 auto; gap: 14px; backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
+.remote-row.fill { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+.code-remote .key { border-radius: 16px; box-shadow: inset 0 0 0 1px var(--line); }
+.code-remote .key.digit { height: 48px; }
+.code-remote .key.mute { border-radius: 50%; }
+.code-remote .rockers { justify-items: center; }
+.code-remote .rocker { width: min(100%, 92px); box-shadow: inset 0 0 0 1px var(--line); }
+.code-remote .dpad { width: min(100%, 220px); }
+@media (max-width: 380px) { .code-remote { gap: 10px; } .code-remote .key { height: 46px; } .code-remote .dpad { width: min(100%, 190px); } }
 
 /* =========================================================================
    Energy
