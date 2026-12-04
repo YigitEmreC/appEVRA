@@ -17,6 +17,7 @@ import { presenceCard } from '../presence.js';
 import { adblockCard } from './adblock.js';
 import { canKeepAwake } from '../screen.js';
 import { themeCards } from './customize.js';
+import { assistantName, setAssistantName, loadPersonas, onPersonas } from '../personas.js';
 
 export function renderSettings(root, cleanup, { reconnect, query }) {
   const settings = loadSettings();
@@ -172,10 +173,11 @@ export function renderSettings(root, cleanup, { reconnect, query }) {
         settingRow('Açık / koyu', 'Otomatik, bu cihazın açık/koyu ayarını izler.', themeTabs),
         settingRow('Hafif mod', `Bulanıklık ve hareketli arka planı kapatır; duvar paneli gibi yavaş cihazlar akıcı kalır. Otomatik: bu cihazda şu an ${liteWanted() ? 'açık' : 'kapalı'}.`, liteTabs)),
       lookCard(),
+      evraiCard(cleanup),
       card({ title: 'Bu cihaz', iconName: 'tablet' },
         settingRow('Açılış sayfası', 'Uygulama açılınca ilk görünen sayfa.', startSel),
         awakeSwitch ? settingRow('Ekranı açık tut', 'Duvar ekranı için: Evra açıkken ekran kararmaz. Telefonda pili daha çabuk bitirir.', awakeSwitch) : null,
-        wakeSwitch ? settingRow('"Hey EvrAI" ile uyandır', 'Elleriniz doluyken: "Hey EvrAI" deyin, sonra sorunuzu sorun. Açıkken bu cihaz ortamı dinler ve ses, tarayıcının ses tanıma hizmetine (Google) gider; yalnızca duvar paneli gibi sabit cihazlarda açın. Uygulama arka plandayken dinlemez.', wakeSwitch) : null,
+        wakeSwitch ? settingRow(`"Hey ${assistantName()}" ile uyandır`, `Elleriniz doluyken: "Hey ${assistantName()}" deyin, sonra sorunuzu sorun. Açıkken bu cihaz ortamı dinler ve ses, tarayıcının ses tanıma hizmetine (Google) gider; yalnızca duvar paneli gibi sabit cihazlarda açın. Uygulama arka plandayken dinlemez.`, wakeSwitch) : null,
         h('a', { class: 'setting-link', href: '#/notifications' }, icon('bell', 18), h('span', null, 'Bildirimler'), icon('right', 16))),
     ],
     home: () => [
@@ -256,6 +258,36 @@ function accountsServerField() {
 }
 
 // ---- notifications on this device (js/push.js) ---------------------------------------
+
+// Settings → Genel → EvrAI: the name the household gives its assistant (js/personas.js). It's
+// shown in the EvrAI tab, used by "Hey <name>" (js/wake.js) and EvrAI calls itself by it.
+function evraiCard(cleanup) {
+  if (!canUseAssistant()) return null;
+  const input = h('input', { class: 'input', type: 'text', maxlength: 20, id: 'evrai-name', placeholder: 'EvrAI', autocomplete: 'off' });
+  const save = h('button', { class: 'btn primary small', type: 'submit' }, icon('check', 16), 'Kaydet');
+  const reset = h('button', { class: 'btn ghost small', type: 'button' }, 'EvrAI\'ye dön');
+  const fill = () => { if (document.activeElement !== input) input.value = assistantName() === 'EvrAI' ? '' : assistantName(); reset.hidden = assistantName() === 'EvrAI'; };
+  const saveName = async (name) => {
+    save.disabled = true;
+    try {
+      await setAssistantName(name);
+      toast(`Asistanınızın adı artık "${assistantName()}". "Hey ${assistantName()}" diyebilirsiniz.`);
+    } catch (e) { toast(`Kaydedilemedi: ${e.message}`, 'error'); }
+    save.disabled = false;
+    fill();
+  };
+  const form = h('form', { class: 'evrai-name-form' },
+    h('label', { for: 'evrai-name' }, 'Asistanın adı'),
+    h('div', { class: 'evrai-name-row' }, input, save, reset));
+  form.addEventListener('submit', (e) => { e.preventDefault(); saveName(input.value); });
+  reset.addEventListener('click', () => saveName(''));
+  fill();
+  cleanup.push(onPersonas(fill));
+  loadPersonas().then(fill).catch(() => {});
+  return card({ title: 'EvrAI', iconName: 'sparkle' },
+    h('p', { class: 'muted small' }, 'Asistanınıza istediğiniz adı verin (ör. Jarvis, Ada). Sohbet ekranında bu ad yazar, asistan kendini bu adla tanıtır; "Hey" ile uyandırma açıksa adıyla da çalışır (ör. "Hey Jarvis"). Bütün ev için geçerlidir.'),
+    form);
+}
 
 function settingRow(title, hint, control) {
   return h('div', { class: 'setting-row' },

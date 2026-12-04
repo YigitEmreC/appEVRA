@@ -53,7 +53,15 @@ function clean(data) {
     .slice(0, MAX_CUSTOM)
     .map((p) => ({ id: p.id, name: clip(p.name, 40) || 'Kişiliğim', desc: clip(p.desc, 120), style: String(p.style ?? '').trim().slice(0, 800), voice: VOICE_IDS.has(p.voice) ? p.voice : 'Kore' }));
   const active = typeof data?.active === 'string' ? data.active : 'evrai';
-  return { active, custom };
+  return { active, custom, name: cleanName(data?.name) };
+}
+
+// The household's own name for EvrAI (Settings → EvrAI): letters, digits and spaces, up to 20.
+const cleanName = (x) => clip(x, 20).replace(/[^\p{L}\p{N} .'-]/gu, '').trim();
+/** What EvrAI is called in this home ("EvrAI" unless the household named it). */
+export const assistantName = (data = personaData()) => data.name || 'EvrAI';
+export async function setAssistantName(name) {
+  await saveData(KEY, { ...personaData(), name: cleanName(name) });
 }
 
 export const personaData = () => clean(cachedData(KEY));
@@ -68,7 +76,7 @@ export function activePersona(data = personaData()) {
 
 /** What the website gets: the tone and the voice, nothing else. */
 export function personaForServer(p = activePersona()) {
-  return { name: p.name, style: p.style || '', voice: p.voice };
+  return { name: p.name, style: p.style || '', voice: p.voice, call: assistantName() };
 }
 
 export async function choosePersona(id) {
@@ -91,5 +99,5 @@ export async function savePersona({ id, name, desc, style, voice }) {
 
 export async function deletePersona(id) {
   const data = personaData();
-  await saveData(KEY, { active: data.active === id ? 'evrai' : data.active, custom: data.custom.filter((p) => p.id !== id) });
+  await saveData(KEY, { ...data, active: data.active === id ? 'evrai' : data.active, custom: data.custom.filter((p) => p.id !== id) });
 }

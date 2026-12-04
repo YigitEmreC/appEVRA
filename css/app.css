@@ -3141,3 +3141,9 @@ button.support-opt { font: inherit; text-align: left; cursor: pointer; width: 10
 .safety-name { flex: 1; min-width: 0; display: flex; flex-direction: column; font-weight: 650; font-size: 14px; }
 .safety-name small { color: var(--muted); font-weight: 500; font-size: 12px; }
 .safety-kind { font-size: 12px; font-weight: 650; color: var(--muted); white-space: nowrap; }
+
+/* Settings → Genel → EvrAI (views/settings.js evraiCard) */
+.evrai-name-form { display: flex; flex-direction: column; gap: 6px; }
+.evrai-name-form label { font-weight: 650; font-size: 14px; }
+.evrai-name-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.evrai-name-row .input { flex: 1 1 160px; min-width: 0; }

@@ -12,9 +12,17 @@
 import { loadSettings } from './util.js';
 import { canListen } from './speech.js';
 import { canUseAssistant } from './account.js';
+import { assistantName } from './personas.js';
 
 const Recognition = typeof window !== 'undefined' ? (window.SpeechRecognition || window.webkitSpeechRecognition || null) : null;
 const WAKE = /\bhey\s*,?\s*(evr\s*a\s*i|evrai|evra|ev\s*ra|ebra|evre|evray|evrey|everay)\b/i;
+const fold = (s) => s.toLocaleLowerCase('tr').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ı/g, 'i');
+/** "Hey EvrAI" always; "Hey <name>" too when the household named EvrAI (Settings → EvrAI). */
+function woken(text) {
+  if (WAKE.test(text)) return true;
+  const name = fold(assistantName()).replace(/[^a-z0-9]+/g, '');
+  return name.length >= 3 && name !== 'evrai' && fold(text).replace(/[^a-z0-9 ]+/g, '').replace(/\s+/g, '').includes(`hey${name}`);
+}
 
 let rec = null;
 let paused = false;   // the chat's own mic is listening
@@ -39,7 +47,7 @@ function start() {
   r.interimResults = true;
   r.onresult = (e) => {
     for (let i = e.resultIndex; i < e.results.length; i++) {
-      if (WAKE.test(e.results[i][0]?.transcript || '')) { heard(); return; }
+      if (woken(e.results[i][0]?.transcript || '')) { heard(); return; }
     }
   };
   r.onerror = (e) => {

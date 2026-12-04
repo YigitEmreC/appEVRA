@@ -31,7 +31,7 @@ import { pauseWake, resumeWake } from '../wake.js';
 import { getLang } from '../i18n.js';
 import { createMascot } from '../mascot-puppet.js';
 import { canTalkLive, startLive } from '../evrai-live.js';
-import { activePersona, personaForServer, onPersonas, loadPersonas } from '../personas.js';
+import { activePersona, personaForServer, onPersonas, loadPersonas, assistantName } from '../personas.js';
 import { openHabits, openPersonas, countHabits } from './evrai-panels.js';
 
 const CHAT_KEY = 'evra.chat';
@@ -280,7 +280,7 @@ function chatView(root, cleanup, prefill = '') {
   };
   const head = h('header', { class: 'chat-head' },
     h('span', { class: 'chat-avatar', 'aria-hidden': 'true' }, mascot(46)),
-    h('div', { class: 'chat-titles' }, h('h2', null, 'EvrAI'), status),
+    h('div', { class: 'chat-titles' }, h('h2', null, assistantName()), status),
     h('div', { class: 'chat-head-actions' }, ...[liveBtn, personaBtn, voiceBtn, newChat].filter(Boolean)),
     infoBtn); // pinned to the top right corner
 
@@ -292,7 +292,7 @@ function chatView(root, cleanup, prefill = '') {
     SUGGESTIONS.map((q) => h('button', { type: 'button', class: 'room-chip small', onclick: () => ask(q) }, q)));
 
   const input = h('textarea', {
-    id: 'chat-input', class: 'chat-input', rows: 1, maxlength: 1500, placeholder: 'EvrAI\'ya sorun…',
+    id: 'chat-input', class: 'chat-input', rows: 1, maxlength: 1500, placeholder: `${assistantName()} adlı asistana sorun…`,
     'aria-describedby': 'chat-note', enterkeyhint: 'send', autocomplete: 'off',
   });
   const send = h('button', { class: 'btn primary chat-send', type: 'submit' }, icon('send', 18), h('span', { class: 'sr-only' }, 'Gönder'));
@@ -430,7 +430,7 @@ Hata: ${p.result || 'bilinmiyor'}`); } catch { /* storage blocked */ }
 
   function bubble(m) {
     const el = h('div', { class: `msg ${m.role}${m.error ? ' error' : ''}` },
-      h('span', { class: 'sr-only' }, m.role === 'user' ? 'Siz: ' : 'EvrAI: '),
+      h('span', { class: 'sr-only' }, m.role === 'user' ? 'Siz: ' : `${assistantName()}: `),
       h('div', { class: 'msg-body' }, m.role === 'assistant' && !m.error ? richText(m.text) : h('p', null, m.text)),
       m.proposals?.length ? h('div', { class: 'proposals' }, m.proposals.map((p) => proposalCard(p, m))) : null,
       m.role === 'assistant' && !m.error && canSpeak() ? listenButton(m) : null);
@@ -481,7 +481,8 @@ Hata: ${p.result || 'bilinmiyor'}`); } catch { /* storage blocked */ }
         body: JSON.stringify({
           session: chat.session, message: text, home, lang: getLang(),
           ...(repair ? { repair: repair.repair } : {}),
-          ...(isDev() ? { persona: personaForServer() } : {}), // developer mode: EvrAI's chosen personality
+          // Developer mode: EvrAI's chosen personality; for everyone: the name the household gave it.
+          persona: isDev() ? personaForServer() : { call: assistantName() },
         }),
       });
       const j = await res.json().catch(() => ({}));
@@ -522,7 +523,7 @@ Hata: ${p.result || 'bilinmiyor'}`); } catch { /* storage blocked */ }
     mic.setAttribute('aria-pressed', String(on));
     mic.classList.toggle('listening', on);
     mic.title = on ? 'Dinliyorum… bitirmek için dokunun' : 'Sesle sorun';
-    input.placeholder = on ? 'Dinliyorum…' : 'EvrAI\'ya sorun…';
+    input.placeholder = on ? 'Dinliyorum…' : `${assistantName()} adlı asistana sorun…`;
     if (on) { puppet.set('listening'); puppet.say('Dinliyorum…', 0); } else if (puppet.state === 'listening') { puppet.set('idle'); puppet.say(''); }
   };
   mic?.addEventListener('click', async () => {
@@ -623,7 +624,7 @@ Hata: ${p.result || 'bilinmiyor'}`); } catch { /* storage blocked */ }
     const p = h('p');
     const props = h('div', { class: 'proposals' });
     const el = h('div', { class: `msg ${role} voice` },
-      h('span', { class: 'sr-only' }, role === 'user' ? 'Siz (sesli): ' : 'EvrAI (sesli): '),
+      h('span', { class: 'sr-only' }, role === 'user' ? 'Siz (sesli): ' : `${assistantName()} (sesli): `),
       h('div', { class: 'msg-body' }, p), role === 'assistant' ? props : null);
     // The person's words go before EvrAI's, also when their transcript comes in a moment later.
     const at = before ? chat.messages.indexOf(before.m) : -1;
@@ -653,10 +654,10 @@ Hata: ${p.result || 'bilinmiyor'}`); } catch { /* storage blocked */ }
         if (LIVE_MOOD[data]) puppet.set(LIVE_MOOD[data]);
         break;
       case 'ready':
-        showUsage({ used: data.used, limit: data.limit });
+        showUsage({ used: data.used, limit: data.limit, unit: 'dk sesli' });
         puppet.say('Sizi dinliyorum!', 2000);
         break;
-      case 'usage': showUsage(data); break;
+      case 'usage': showUsage({ ...data, unit: 'dk sesli' }); break;
       case 'level':
         levelNow = data;
         if (!levelFrame) levelFrame = requestAnimationFrame(paintLevel);
@@ -727,7 +728,7 @@ Hata: ${p.result || 'bilinmiyor'}`); } catch { /* storage blocked */ }
     note.hidden = on; // the voice panel has its own note
     section.classList.toggle('live-on', on);
     if (mic) mic.hidden = on;
-    input.placeholder = on ? "EvrAI'ya yazın; sesli sohbet sürüyor…" : "EvrAI'ya sorun…";
+    input.placeholder = on ? 'Yazabilirsiniz; sesli sohbet sürüyor…' : `${assistantName()} adlı asistana sorun…`;
     if (liveBtn) {
       liveBtn.setAttribute('aria-pressed', String(on));
       liveBtn.replaceChildren(icon(on ? 'stop' : 'waves', 14), on ? 'Konuşmayı bitir' : 'Canlı konuş');
@@ -803,7 +804,7 @@ Hata: ${p.result || 'bilinmiyor'}`); } catch { /* storage blocked */ }
   // Connects only now, when the assistant's tab is open (and only for members with the assistant).
   const where = () => (store.backend?.mode === 'live' ? 'Evinizden yanıtlar' : 'Örnek evden yanıtlar');
   const ready = (usage) => [h('span', { class: 'status-dot connected' }), `Hazır · ${where()}`,
-    usage && usage.limit ? h('span', { class: 'chat-usage muted' }, `· bu ay ${usage.used}/${usage.limit} soru`) : null].filter(Boolean);
+    usage && usage.limit ? h('span', { class: 'chat-usage muted' }, `· bu ay ${usage.used}/${usage.limit} ${usage.unit || 'soru'}`) : null].filter(Boolean);
   function showUsage(usage) { if (alive) status.replaceChildren(...ready(usage)); }
   async function checkHealth() {
     try {

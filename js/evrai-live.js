@@ -43,8 +43,8 @@ function pcmFrom(b64) {
 
 const ENDED = {
   stopped: '', idle: 'Bir süredir konuşulmadığı için sesli sohbet kapandı.',
-  time: 'Sesli sohbet en fazla 10 dakika sürer. Devam etmek için yeniden başlatın.',
-  limit: 'Bu ayki soru hakkı doldu. Ayın ilk günü yenilenir.',
+  time: 'Sesli sohbet en fazla 5 dakika sürer. Devam etmek için yeniden başlatın.',
+  limit: 'Bu ayki sesli sohbet dakikaları doldu. Yazarak sormaya devam edebilirsiniz; ayın ilk günü yenilenir.',
   gemini: 'EvrAI\'nın sesi kesildi. Yeniden başlatmayı deneyin.',
   closed: 'Bağlantı kapandı.',
 };
