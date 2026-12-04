@@ -3147,3 +3147,9 @@ button.support-opt { font: inherit; text-align: left; cursor: pointer; width: 10
 .evrai-name-form label { font-weight: 650; font-size: 14px; }
 .evrai-name-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .evrai-name-row .input { flex: 1 1 160px; min-width: 0; }
+
+/* RF curtain settings under "Kumandayı düzenle" (js/views/remotes.js coverBox) */
+.rf-cover { display: grid; gap: 10px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line, rgba(127,127,127,.2)); }
+.rf-cover > strong { display: flex; align-items: center; gap: 6px; }
+.rf-cover-time { display: flex; gap: 8px; align-items: center; }
+.rf-cover-time .input { max-width: 120px; }

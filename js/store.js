@@ -79,6 +79,15 @@ export const store = {
       this.areas = new Map(msg.areas.map((a) => [a.area_id, a]));
       this.floors = new Map((msg.floors || []).map((f) => [f.floor_id, f]));
       this.entities = new Map(msg.entities.map((e) => [e.entity_id, e]));
+      // A template cover without a device (an RF curtain, js/rf-cover.js) shows as a device of its own.
+      for (const e of msg.entities) {
+        if (e.device_id || e.platform !== 'template' || !e.entity_id.startsWith('cover.')) continue;
+        const id = `v:${e.entity_id}`;
+        this.devices.set(id, { id, virtual: true, name: e.original_name || e.entity_id, name_by_user: e.name || null, area_id: e.area_id || null,
+          manufacturer: 'Evra', model: 'Kumandalı perde (RF)', config_entries: e.config_entry_id ? [e.config_entry_id] : [], identifiers: [],
+          disabled_by: e.disabled_by || null });
+        this.entities.set(e.entity_id, { ...e, device_id: id });
+      }
       for (const fn of registrySubs) fn();
     }
   },

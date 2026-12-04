@@ -439,6 +439,14 @@ export function createLiveBackend(hassUrl) {
     deleteAutomation(configId) {
       return rest('DELETE', `config/automation/config/${encodeURIComponent(configId)}`);
     },
+    // Scripts, helpers (input_text…), whole connections and entities (js/rf-cover.js).
+    saveScript(configId, config) {
+      return rest('POST', `config/script/config/${encodeURIComponent(configId)}`, config);
+    },
+    createHelper(domain, data) { return send({ type: `${domain}/create`, ...data }); },
+    deleteHelper(domain, id) { return send({ type: `${domain}/delete`, [`${domain}_id`]: id }); },
+    deleteEntry(entryId) { return rest('DELETE', `config/config_entries/entry/${entryId}`); },
+    updateEntity(entityId, patch) { return send({ type: 'config/entity_registry/update', entity_id: entityId, ...patch }); },
 
     // ---- rooms ----
     createArea(name) { return send({ type: 'config/area_registry/create', name }); },
@@ -457,7 +465,14 @@ export function createLiveBackend(hassUrl) {
     backupNow() { return send({ type: 'backup/generate_with_automatic_settings' }, 30000); },
 
     // ---- devices ----
-    updateDevice(deviceId, patch) { return send({ type: 'config/device_registry/update', device_id: deviceId, ...patch }); },
+    updateDevice(deviceId, patch) {
+      // A device-less entity Evra shows as a device (store.js virtual devices): its entity changes instead.
+      if (deviceId.startsWith('v:')) {
+        const { name_by_user: name, ...rest } = patch;
+        return send({ type: 'config/entity_registry/update', entity_id: deviceId.slice(2), ...rest, ...(name !== undefined ? { name } : {}) });
+      }
+      return send({ type: 'config/device_registry/update', device_id: deviceId, ...patch });
+    },
     // Reconnecting a device that dropped off (js/device-health.js). Its own connection (config
     // entry) is reloaded, so Home Assistant looks for it again: a Wi-Fi bulb after the router
     // restarted, an ESPHome module, a Shelly. A Zigbee device is asked to report in instead;
@@ -544,6 +559,12 @@ export function createLiveBackend(hassUrl) {
     //      dead until it's paired again.
     // Returns { hidden: true } in case 3.
     async removeDevice(deviceId, device) {
+      // A virtual device (an RF curtain, js/rf-cover.js) is its own template connection.
+      // shortcut: its input_text helper stays behind (harmless); removing it from the remote's settings deletes both.
+      if (deviceId.startsWith('v:')) {
+        for (const entryId of device?.config_entries || []) await rest('DELETE', `config/config_entries/entry/${entryId}`);
+        return {};
+      }
       const list = () => send({ type: 'config/device_registry/list' });
       const gone = async (waitMs = 0) => {
         const until = Date.now() + waitMs;

@@ -1,5 +1,5 @@
 import { HOME } from '../config.js';
-import { store, ensurePower, setTracker } from '../store.js';
+import { store, ensurePower, setTracker, sortedAreas } from '../store.js';
 import { h, isOn, isAvailable, clamp, loadSettings, saveSettings, toast } from '../util.js';
 import { icon } from '../icons.js';
 import { card, toggle, irButton } from '../components.js';
@@ -9,6 +9,7 @@ import {
   remotes, loadRemotes, onRemotes, saveRemote, deleteRemote, builtinAvailable, builtinModule, remoteName,
   missingBuiltins, restoreBuiltins,
 } from '../remote-list.js';
+import { coverKeys, createCover, updateCover, removeCover } from '../rf-cover.js';
 import { renderRemoteNew } from './remote-new.js';
 import { renderRemoteKeys } from './remote-keys.js';
 
@@ -197,7 +198,84 @@ function manage(r, modules) {
     h('label', { class: 'field' }, h('span', null, 'Hangi IR modülünden gönderilsin'), mod),
     h('p', { class: 'muted small' }, r.custom ? `Tuşlar kendi kumandanızdan öğretildi (${r.buttons.length} tuş).`
       : `Kodlar: ${r.brand}, IR kod veritabanı (${r.set})${learned ? `; ${learned} tuş kendi kumandanızdan öğretildi` : ''}.`),
-    h('div', { class: 'btn-row' }, save, h('span', { class: 'sep' }), remove));
+    h('div', { class: 'btn-row' }, save, h('span', { class: 'sep' }), remove),
+    coverBox(r, modules));
+  return box;
+}
+
+// An RF remote of a curtain motor as a real curtain (js/rf-cover.js): made in Home Assistant,
+// listed in Devices and its room, its position counted from the measured travel time.
+function coverBox(r, modules) {
+  if (r.type !== 'rf' || store.backend?.mode !== 'live') return null;
+  const keys = coverKeys(r);
+  const linked = r.cover && store.entities.has(r.cover.entity) ? r.cover : null;
+  const m = modules.find((x) => x.id === r.module);
+  const openKey = r.buttons.find((b) => b.k === 'up') || r.buttons.find((b) => b.k === 'power_on');
+  const travel = h('input', { class: 'input', type: 'number', min: 3, max: 180, step: 0.5, inputmode: 'decimal', value: r.cover?.travel || '', 'aria-label': 'Tam açılma süresi (saniye)' });
+  const measure = h('button', { class: 'btn small', type: 'button', disabled: !keys || !m }, icon('clock', 14), 'Ölç');
+  let started = 0;
+  measure.addEventListener('click', async () => {
+    if (!started) {
+      try { await sendCode(m, buttonCode(openKey)); } catch { return; }
+      started = Date.now();
+      measure.replaceChildren(icon('check', 14), 'Tam açıldı');
+      return;
+    }
+    travel.value = String(Math.round((Date.now() - started) / 100) / 10);
+    started = 0;
+    measure.replaceChildren(icon('clock', 14), 'Yeniden ölç');
+  });
+  const seconds = () => {
+    const v = Number(travel.value);
+    if (v >= 3 && v <= 180) return v;
+    toast('Tam açılma süresini 3–180 saniye arası girin ya da ölçün', 'error');
+    return null;
+  };
+  const run = async (btn, fn) => {
+    btn.disabled = true;
+    try { await fn(); } catch (e) { toast(e.message, 'error'); }
+    btn.disabled = false;
+  };
+  const timeField = h('label', { class: 'field' }, h('span', null, 'Tam açılma süresi (saniye)'), h('div', { class: 'rf-cover-time' }, travel, measure));
+  const how = h('p', { class: 'muted small' }, 'Ölçmek için perde tam kapalıyken "Ölç"e basın; perde açılır. Tam açılınca "Tam açıldı"ya basın.');
+  const box = h('div', { class: 'rf-cover' }, h('strong', null, icon('curtain', 16), ' Perde olarak kullan'));
+  if (linked) {
+    const save = h('button', { class: 'btn small primary', type: 'button' }, icon('check', 14), 'Süreyi kaydet');
+    save.addEventListener('click', () => run(save, async () => {
+      const v = seconds();
+      if (v === null) return;
+      await saveRemote({ ...r, cover: await updateCover(r, v) });
+      toast('Süre kaydedildi');
+    }));
+    const drop = h('button', { class: 'btn small danger', type: 'button' }, icon('trash', 14), 'Perdeyi kaldır');
+    drop.addEventListener('click', () => run(drop, async () => {
+      if (!confirm("Perde Cihazlar'dan kaldırılsın mı? Kumanda ve tuşları kalır.")) return;
+      await removeCover(r);
+      await saveRemote({ ...r, cover: null });
+      toast('Perde kaldırıldı');
+    }));
+    box.append(h('p', { class: 'muted small' }, `Bu kumanda Cihazlar'da "${store.get(linked.entity)?.attributes?.friendly_name || remoteName(r)}" perdesi olarak görünür: Aç, Durdur, Kapat ve yüzde ayarı. Konum süreden hesaplanır; perdeyi elle ya da kendi kumandasıyla oynatırsanız bir sonraki tam açılış ya da kapanışta düzelir.`),
+      timeField, how, h('div', { class: 'btn-row' }, save, h('span', { class: 'sep' }), drop));
+    return box;
+  }
+  const deviceArea = store.devices.get(r.module)?.area_id || '';
+  const room = h('select', { class: 'select', 'aria-label': 'Perdenin odası' },
+    h('option', { value: '' }, 'Odasız'),
+    sortedAreas().map((a) => h('option', { value: a.area_id, selected: a.area_id === deviceArea }, a.name)));
+  const make = h('button', { class: 'btn small primary', type: 'button', disabled: !keys }, icon('curtain', 14), 'Perdeyi oluştur');
+  make.addEventListener('click', () => run(make, async () => {
+    const v = seconds();
+    if (v === null) return;
+    const cover = await createCover(r, { name: remoteName(r), travel: v, areaId: room.value || null });
+    await saveRemote({ ...r, cover });
+    toast("Perde oluşturuldu ve kapanıyor; Cihazlar'da görünüyor");
+  }));
+  box.append(
+    h('p', { class: 'muted small' }, "Perde motorunun kumandasıysa: Cihazlar'da ve odasında gerçek bir perde gibi görünür (Aç, Durdur, Kapat ve yüzde ayarı); sahnelerde, otomasyonlarda ve EvrAI'de kullanılır. Konum, tam açılma süresinden hesaplanır."),
+    keys ? null : h('p', { class: 'hint warn' }, icon('alert', 16), 'Önce "Tuşları öğret ve düzelt"ten Yukarı (aç), Aşağı (kapat) ve Durdur tuşlarını öğretin.'),
+    timeField, how,
+    h('label', { class: 'field' }, h('span', null, 'Oda'), room),
+    h('div', { class: 'btn-row' }, make));
   return box;
 }
 
