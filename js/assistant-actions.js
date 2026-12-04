@@ -46,10 +46,14 @@ async function control(steps) {
       await store.call(s.domain, s.service, s.entity_id, s.data || {});
       const want = { turn_on: 'on', turn_off: 'off', open_cover: 'open', close_cover: 'closed', open_valve: 'open', close_valve: 'closed' }[s.service];
       let ok = true;
-      if (want) ok = await until(() => stateOf(s.entity_id) === want, s.domain === 'cover' ? 5000 : 3000);
+      // A curtain takes many seconds (an RF one ~20 s): moving the right way already counts.
+      const moving = { open: 'opening', closed: 'closing' }[want];
+      if (want) ok = await until(() => [want, s.domain === 'cover' ? moving : null].includes(stateOf(s.entity_id)), s.domain === 'cover' ? 5000 : 3000);
       if (s.service === 'set_temperature') ok = await until(() => Number(store.get(s.entity_id)?.attributes?.temperature) === Number(s.data.temperature));
-      if (s.service === 'set_cover_position') ok = await until(() => store.get(s.entity_id)?.attributes?.current_position === s.data.position, 5000);
-      lines.push(`${nameOf(s.entity_id)} ${ok ? `şimdi: ${STATE_TR[stateOf(s.entity_id)] || stateOf(s.entity_id)}` : 'değişikliği doğrulamadı'}`);
+      if (s.service === 'set_cover_position') ok = await until(() => store.get(s.entity_id)?.attributes?.current_position === s.data.position || ['opening', 'closing'].includes(stateOf(s.entity_id)), 5000);
+      const now = stateOf(s.entity_id);
+      const word = now === 'opening' ? 'açılıyor' : now === 'closing' ? 'kapanıyor' : `şimdi: ${STATE_TR[now] || now}`;
+      lines.push(`${nameOf(s.entity_id)} ${ok ? word : 'değişikliği doğrulamadı'}`);
       if (!ok) failed++;
     } catch (e) {
       failed++;

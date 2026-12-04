@@ -134,7 +134,7 @@ export function renderAutomations(root, cleanup, ctx) {
     h('p', { class: 'muted intro' }, 'Otomasyonlar merkezde çalışır; uygulama kapalıyken de çalışmaya devam eder.'), list);
   const ideas = h('div', { class: 'ideas' });
   const drawTabs = () => {
-    const ready = ideasForHome().filter((i) => i.ready).length;
+    const ready = safeIdeas().filter((i) => i.ready).length;
     tabs.replaceChildren(...[['mine', 'Otomasyonlarım', null], ['ideas', 'Fikirler', ready]].map(([id, label, count]) => h('button', {
       type: 'button', role: 'tab', 'aria-selected': String(tab === id), class: tab === id ? 'active' : '',
       onclick: () => { tab = id; history.replaceState(null, '', id === 'ideas' ? '#/automations?tab=ideas' : '#/automations'); drawTabs(); show(); },
@@ -143,13 +143,14 @@ export function renderAutomations(root, cleanup, ctx) {
   const show = () => {
     mine.hidden = tab !== 'mine';
     ideas.hidden = tab !== 'ideas';
-    if (tab === 'ideas') drawIdeas(ideas);
+    if (tab !== 'ideas') return;
+    try { drawIdeas(ideas); } catch (e) { console.error('ideas', e); toast(`Fikirler gösterilemedi: ${e?.message || e}`, 'error'); }
   };
   // Ideas change with the devices, and with what loads after them on a fresh start: their
   // states (an idea checks the entity is there) and the remotes. Redraw when the result changes.
   let ideasSig = '';
   const refresh = () => {
-    const next = ideasForHome().map((i) => `${i.idea.id}:${i.ready}:${i.missing}:${i.uses.map((u) => u.device?.id).join(',')}`).join('|');
+    const next = safeIdeas().map((i) => `${i.idea.id}:${i.ready}:${i.missing}:${i.uses.map((u) => u.device?.id).join(',')}`).join('|');
     if (next === ideasSig) return;
     ideasSig = next;
     drawTabs();
@@ -175,8 +176,20 @@ const CATEGORY_TONE = {
   Safety: 'var(--danger)', Security: 'var(--violet)', Garden: 'var(--ok)', Appliances: 'var(--cool)', Pets: 'var(--warm)',
 };
 
+// One odd device must not take the whole tab down (the tab wouldn't switch): show the
+// error once and carry on with no ideas.
+let ideasError = '';
+function safeIdeas() {
+  try { return ideasForHome(); } catch (e) {
+    console.error('ideas', e);
+    const msg = e?.message || String(e);
+    if (msg !== ideasError) { ideasError = msg; toast(`Fikirler hesaplanamadı: ${msg}`, 'error'); }
+    return [];
+  }
+}
+
 function drawIdeas(el) {
-  const all = ideasForHome();
+  const all = safeIdeas();
   const byCat = (a, b) => CATEGORIES.indexOf(a.idea.category) - CATEGORIES.indexOf(b.idea.category);
   const ready = all.filter((i) => i.ready).sort(byCat);
   const later = all.filter((i) => !i.ready).sort((a, b) => a.missing.length - b.missing.length || byCat(a, b));
