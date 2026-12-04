@@ -244,13 +244,17 @@ function coverBox(r, modules) {
   };
   const timeField = h('label', { class: 'field' }, h('span', null, 'Tam açılma süresi (saniye)'), h('div', { class: 'rf-cover-time' }, travel, measure), measured);
   const how = h('p', { class: 'muted small' }, 'Ölçmek için perde tam kapalıyken "Ölç"e basın; perde açılır. Tam açılınca "Tam açıldı"ya basın.');
+  // A software limit: Evra stops it at the ends too, for a motor that runs too far (rf-cover.js soft).
+  const soft = h('input', { type: 'checkbox', checked: !!r.cover?.soft });
+  const softField = h('label', { class: 'check-row' }, soft, h('span', null, h('strong', null, 'Uçlarda da Evra durdursun'),
+    h('small', { class: 'muted' }, " Perde fazla gidiyorsa (ör. aynı raydaki diğer perdeyi itiyorsa) açın ve süreyi, perdenin durmasını istediğiniz noktaya kadar ölçün. Açıkken tam açma ve kapamada da süre dolunca Durdur gider; konum uçlarda kendiliğinden düzelmez, arada bir Kapat'a basıp bitmesini bekleyin.")));
   const box = h('div', { class: 'rf-cover' }, h('strong', null, icon('curtain', 16), ' Perde olarak kullan'));
   if (linked) {
     const save = h('button', { class: 'btn small primary', type: 'button' }, icon('check', 14), 'Süreyi kaydet');
     save.addEventListener('click', () => run(save, async () => {
       const v = seconds();
       if (v === null) return;
-      await saveRemote({ ...r, cover: await updateCover(r, v) });
+      await saveRemote({ ...r, cover: await updateCover(r, v, soft.checked) });
       toast('Süre kaydedildi');
     }));
     const drop = h('button', { class: 'btn small danger', type: 'button' }, icon('trash', 14), 'Perdeyi kaldır');
@@ -261,7 +265,7 @@ function coverBox(r, modules) {
       toast('Perde kaldırıldı');
     }));
     box.append(h('p', { class: 'muted small' }, `Bu kumanda Cihazlar'da "${store.get(linked.entity)?.attributes?.friendly_name || remoteName(r)}" perdesi olarak görünür: Aç, Durdur, Kapat ve yüzde ayarı. Konum süreden hesaplanır; perdeyi elle ya da kendi kumandasıyla oynatırsanız bir sonraki tam açılış ya da kapanışta düzelir.`),
-      timeField, how, h('div', { class: 'btn-row' }, save, h('span', { class: 'sep' }), drop));
+      timeField, how, softField, h('div', { class: 'btn-row' }, save, h('span', { class: 'sep' }), drop));
     return box;
   }
   const deviceArea = store.devices.get(r.module)?.area_id || '';
@@ -272,14 +276,14 @@ function coverBox(r, modules) {
   make.addEventListener('click', () => run(make, async () => {
     const v = seconds();
     if (v === null) return;
-    const cover = await createCover(r, { name: remoteName(r), travel: v, areaId: room.value || null });
+    const cover = await createCover(r, { name: remoteName(r), travel: v, areaId: room.value || null, soft: soft.checked });
     await saveRemote({ ...r, cover });
     toast("Perde oluşturuldu ve kapanıyor; Cihazlar'da görünüyor");
   }));
   box.append(
     h('p', { class: 'muted small' }, "Perde motorunun kumandasıysa: Cihazlar'da ve odasında gerçek bir perde gibi görünür (Aç, Durdur, Kapat ve yüzde ayarı); sahnelerde, otomasyonlarda ve EvrAI'de kullanılır. Konum, tam açılma süresinden hesaplanır."),
     keys ? null : h('p', { class: 'hint warn' }, icon('alert', 16), 'Önce "Tuşları öğret ve düzelt"ten Aç, Kapat ve Durdur tuşlarını öğretin.'),
-    timeField, how,
+    timeField, how, softField,
     h('label', { class: 'field' }, h('span', null, 'Oda'), room),
     h('div', { class: 'btn-row' }, make));
   return box;

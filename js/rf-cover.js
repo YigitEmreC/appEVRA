@@ -42,7 +42,9 @@ const write = (p, s, d, g) => ({ action: 'input_text.set_value', target: { entit
 const NOW = '((as_timestamp(now()) * 1000) | int)';
 const mine = { condition: 'template', value_template: "{% set s = states(helper) %}{{ s.startswith('evra {') and (s[5:] | from_json).t == now_ms }}" };
 
-// Variables: to (0–100 or 'stop'), helper, travel (s), blaster, open_key, close_key, stop_key.
+// Variables: to (0–100 or 'stop'), helper, travel (s), blaster, open_key, close_key, stop_key,
+// soft: stop at the ends too (a software limit, for a motor whose own limit is wrong, e.g. it runs
+// into the other curtain on a shared rail); then the ends no longer re-sync the count.
 export const SCRIPT_CONFIG = {
   alias: 'Evra RF perde',
   description: 'Evra: kumandalı (RF) perdeyi süreyle konumlandırır. Evra her kurulumda yeniden yazar.',
@@ -66,7 +68,7 @@ export const SCRIPT_CONFIG = {
     // At an end already: send it anyway, the motor stops at its limit and the count is right again.
     { variables: { dir: '{% if goal > cur %}1{% elif goal < cur %}-1{% elif goal == 100 %}1{% elif goal == 0 %}-1{% else %}0{% endif %}' } },
     { condition: 'template', value_template: '{{ dir != 0 }}' },
-    { variables: { dur_ms: '{{ ((goal - cur) | abs / 100 * (travel | float(20)) * 1000 + (1000 if goal in [0, 100] else 0)) | int }}' } },
+    { variables: { dur_ms: '{{ ((goal - cur) | abs / 100 * (travel | float(20)) * 1000 + (1000 if goal in [0, 100] and not (soft | default(false)) else 0)) | int }}' } },
     write('cur', 'cur', 'dir', 'goal'),
     ...send('open_key if dir == 1 else close_key'),
     // Every second the shown position follows the curtain, so the app moves with it.
@@ -82,16 +84,16 @@ export const SCRIPT_CONFIG = {
     { delay: { milliseconds: `{{ [0, dur_ms - (${NOW} - now_ms)] | max }}` } },
     // A newer move or a stop took over meanwhile: it owns the count now.
     mine,
-    { if: [{ condition: 'template', value_template: '{{ goal not in [0, 100] }}' }], then: send('stop_key') },
+    { if: [{ condition: 'template', value_template: '{{ goal not in [0, 100] or (soft | default(false)) }}' }], then: send('stop_key') },
     write('goal', 'goal', 0, 'goal'),
   ],
 };
 
 /** The template cover's fields (Home Assistant's template helper form, cover step). */
-export function coverFields(helper, travel, keys) {
+export function coverFields(helper, travel, keys, soft = false) {
   const read = `{% set s = states('${helper}') %}{% set m = (s[5:] | from_json) if s.startswith('evra {') else ${EMPTY} %}`;
   const run = (to) => [{ action: 'script.turn_on', target: { entity_id: `script.${SCRIPT}` }, data: { variables: {
-    to, helper, travel, blaster: keys.open.target.entity_id, open_key: keys.open.data, close_key: keys.close.data, stop_key: keys.stop.data,
+    to, helper, travel, soft: !!soft, blaster: keys.open.target.entity_id, open_key: keys.open.data, close_key: keys.close.data, stop_key: keys.stop.data,
   } } }];
   return {
     device_class: 'curtain',
@@ -116,7 +118,7 @@ async function waitFor(test, ms = 15000) {
  * Makes the curtain for remote r: { name, travel (s), areaId }. Returns r.cover to save:
  * { entity, entry, helper, travel }. Closes the curtain at the end so the count starts right.
  */
-export async function createCover(r, { name, travel, areaId }) {
+export async function createCover(r, { name, travel, areaId, soft = false }) {
   const keys = coverKeys(r);
   if (!keys) throw new Error('Önce Aç, Kapat ve Durdur tuşlarını öğretin');
   const b = store.backend;
@@ -128,7 +130,7 @@ export async function createCover(r, { name, travel, areaId }) {
     if (!(flow.menu_options || []).includes('cover')) { b.flowAbort(flow.flow_id); throw new Error('Home Assistant güncellenmeli (2025.8 ya da sonrası)'); }
     flow = await b.flowSubmit(flow.flow_id, { next_step_id: 'cover' });
   }
-  const done = await b.flowSubmit(flow.flow_id, { name, ...coverFields(helper, travel, keys) });
+  const done = await b.flowSubmit(flow.flow_id, { name, ...coverFields(helper, travel, keys, soft) });
   if (done.type !== 'create_entry') {
     b.flowAbort(flow.flow_id);
     await b.deleteHelper('input_text', item.id).catch(() => {});
@@ -140,19 +142,19 @@ export async function createCover(r, { name, travel, areaId }) {
   if (areaId) await b.updateEntity(entity, { area_id: areaId }).catch(() => {});
   await waitFor(() => store.get(helper));
   await store.call('cover', 'close_cover', entity);
-  return { entity, entry, helper, travel };
+  return { entity, entry, helper, travel, soft };
 }
 
 /** A new travel time (or newly taught keys): rewrites the cover's actions. */
-export async function updateCover(r, travel) {
+export async function updateCover(r, travel, soft = false) {
   const keys = coverKeys(r);
   if (!keys) throw new Error('Aç, Kapat ve Durdur tuşları öğretilmiş olmalı');
   const b = store.backend;
   await b.saveScript(SCRIPT, SCRIPT_CONFIG);
   const flow = await b.optionsFlowStart(r.cover.entry);
-  const done = await b.optionsFlowSubmit(flow.flow_id, coverFields(r.cover.helper, travel, keys));
+  const done = await b.optionsFlowSubmit(flow.flow_id, coverFields(r.cover.helper, travel, keys, soft));
   if (done.type !== 'create_entry') { b.optionsFlowAbort(flow.flow_id); throw new Error('Home Assistant süreyi kaydetmedi'); }
-  return { ...r.cover, travel };
+  return { ...r.cover, travel, soft };
 }
 
 /** Removes the curtain from Home Assistant (the remote and its keys stay). */

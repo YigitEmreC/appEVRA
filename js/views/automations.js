@@ -5,6 +5,8 @@ import { toggle } from '../components.js';
 import { renderAutomationEditor } from './automation-editor.js';
 import { CAPS, CATEGORIES, CATEGORY_LABEL, ideasForHome, buildIdea } from '../ideas.js';
 import { takeTemplate } from '../assistant-actions.js';
+import { loadRemotes, onRemotes } from '../remote-list.js';
+import { whenConnected } from '../appdata.js';
 
 export function renderAutomations(root, cleanup, ctx) {
   const [first, second] = ctx.params;
@@ -20,14 +22,15 @@ export function renderAutomations(root, cleanup, ctx) {
     // An idea is built from the home's devices, so wait for them on a fresh load.
     let started = false;
     const start = () => {
-      if (started || !store.devices.size) return;
+      // Ideas need the devices, their states and the remotes: wait for all three.
+      if (started || !store.devices.size || !store.states.size) return;
       started = true;
       const template = buildIdea(ideaId);
       if (!template) toast('Bu fikir, evde henüz olmayan cihazlar gerektiriyor.', 'error');
       renderAutomationEditor(root, cleanup, null, template);
     };
-    cleanup.push(store.onRegistry(start));
-    start();
+    cleanup.push(store.onRegistry(start), store.onStates(start));
+    whenConnected().then(loadRemotes).catch(() => {}).then(start);
     return;
   }
   if (first === 'edit' && second) return renderAutomationEditor(root, cleanup, decodeURIComponent(second));
@@ -142,15 +145,18 @@ export function renderAutomations(root, cleanup, ctx) {
     ideas.hidden = tab !== 'ideas';
     if (tab === 'ideas') drawIdeas(ideas);
   };
-  // Ideas change when devices are added or removed.
-  let regSig = '';
-  cleanup.push(store.onRegistry(() => {
-    const next = [...store.devices.keys()].join('|');
-    if (next === regSig) return;
-    regSig = next;
+  // Ideas change with the devices, and with what loads after them on a fresh start: their
+  // states (an idea checks the entity is there) and the remotes. Redraw when the result changes.
+  let ideasSig = '';
+  const refresh = () => {
+    const next = ideasForHome().map((i) => `${i.idea.id}:${i.ready}:${i.missing}:${i.uses.map((u) => u.device?.id).join(',')}`).join('|');
+    if (next === ideasSig) return;
+    ideasSig = next;
     drawTabs();
     show();
-  }));
+  };
+  cleanup.push(store.onRegistry(refresh), store.onStates(refresh), onRemotes(refresh));
+  whenConnected().then(loadRemotes).catch(() => {});
 
   root.append(
     h('div', { class: 'toolbar' }, tabs, h('a', { class: 'btn primary', href: '#/automations/new', 'aria-label': 'Yeni otomasyon' }, icon('plus', 16),

@@ -3153,3 +3153,6 @@ button.support-opt { font: inherit; text-align: left; cursor: pointer; width: 10
 .rf-cover > strong { display: flex; align-items: center; gap: 6px; }
 .rf-cover-time { display: flex; gap: 8px; align-items: center; }
 .rf-cover-time .input { max-width: 120px; }
+.rf-cover .check-row { display: flex; gap: 10px; align-items: flex-start; }
+.rf-cover .check-row input { margin-top: 3px; }
+.rf-cover .check-row small { display: block; }
