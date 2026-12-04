@@ -13,7 +13,8 @@ RUN apk add --no-cache nginx python3
 # (tools/build_addon.py copies it into app/).
 COPY rootfs /
 COPY app /var/www/evra
-RUN chmod a+x /etc/services.d/evra/run /etc/services.d/evra/finish \n  /etc/services.d/evra-quake/run /etc/services.d/evra-quake/finish /usr/local/bin/evra-quake
+RUN chmod a+x /etc/services.d/evra/run /etc/services.d/evra/finish \
+  /etc/services.d/evra-quake/run /etc/services.d/evra-quake/finish /usr/local/bin/evra-quake
 
 LABEL \
   io.hass.name="Evra" \
