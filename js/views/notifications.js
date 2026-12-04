@@ -2,6 +2,7 @@
 //   1. This device: switch Evra notifications on (js/push.js) and send a test.
 //   2. Add Evra to the home screen (iPhone needs it for notifications; Android installs it as an app).
 //   3. Smart alerts (js/home-care.js): the home tells you about things by itself.
+//   3b. Deprem modu (js/views/quake-ui.js, logic js/quake.js): what the home does after a quake felt there.
 //   4. Scenes and automations: a notification when one of them runs (js/notify-links.js).
 // A second tab, Kameralar (#/notifications/cameras), sets each camera's notifications in detail
 // (js/views/camera-notify-ui.js).
@@ -14,6 +15,7 @@ import { icon } from '../icons.js';
 import { card, toggle } from '../components.js';
 import { pushState, enablePush, disablePush, showHere, pushEntities, waitForPushEntity } from '../push.js';
 import { alertsCard, refreshAlerts } from '../home-care.js';
+import { quakeCard } from './quake-ui.js';
 import { SCENES, saveScene, loadScenes } from '../scenes.js';
 import { renderCameraNotify } from './camera-notify-ui.js';
 import { userAutomations, linkedAutomations, automationLink, setAutomationLink, removeAutomationLink, refreshAutomationLinks, migrateHaAppNotifications } from '../notify-links.js';
@@ -277,6 +279,7 @@ export function renderNotifications(root, cleanup, { params = [] } = {}) {
     deviceNotifyCard(cleanup),
     installCard(),
     alertsCard(),
+    quakeCard(cleanup),
     scenesCard(),
     automationsCard(),
   );

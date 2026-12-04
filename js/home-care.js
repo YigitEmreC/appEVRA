@@ -16,6 +16,7 @@ import { member, plansUrl, canUseAssistant } from './account.js';
 import { SUMMARY_ID } from './ai-summary.js';
 import { AI_CONSENT_VERSION } from './legal.js';
 import { cameraList } from './views/cameras.js';
+import { refreshQuake } from './quake.js';
 
 // ---- smart alerts ----
 
@@ -158,6 +159,7 @@ export async function refreshAlerts() {
       if (await b.fetchAutomationConfig(a.id)) await b.saveAutomation(a.id, a.config());
     } catch { /* the next one */ }
   }
+  await refreshQuake(); // earthquake mode (js/quake.js) too
 }
 
 export function alertsCard() {

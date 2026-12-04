@@ -427,6 +427,28 @@ export function createDemoBackend() {
     }
   }
 
+  // An event (earthquake mode's evra_earthquake): screens listening get it, and automations with a
+  // matching event trigger run (event_data must match, like Home Assistant's exact match).
+  function fireEvent(eventType, data = {}) {
+    const ev = { event_type: eventType, data, time_fired: nowIso(), origin: 'LOCAL' };
+    for (const l of [...eventListeners]) if (l.eventType === eventType) { try { l.fn(ev); } catch { /* a closed screen */ } }
+    for (const [configId, cfg] of automations) {
+      const ent = autoEntityFor(configId);
+      if (!ent || stateOf(ent) !== 'on') continue;
+      const t = list(cfg.triggers || cfg.trigger).find((x) => (x.trigger || x.platform) === 'event' && list(x.event_type).includes(eventType)
+        && Object.entries(x.event_data || {}).every(([k, v]) => JSON.stringify(data[k]) === JSON.stringify(v)));
+      if (t) runAutomation(configId, { id: t.id, platform: 'event', event: ev });
+    }
+  }
+
+  // The one kind of template the demo fills in: {{ trigger.event.data.<key> }} (earthquake mode's texts).
+  function fill(value, ctx) {
+    if (typeof value === 'string') return value.replace(/\{\{\s*trigger\.event\.data\.(\w+)\s*\}\}/g, (_, k) => String(ctx.trigger?.event?.data?.[k] ?? ''));
+    if (Array.isArray(value)) return value.map((v) => fill(v, ctx));
+    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, fill(v, ctx)]));
+    return value;
+  }
+
   const timeToMinutes = (s) => { const [h, m] = String(s).split(':').map(Number); return h * 60 + (m || 0); };
 
   function conditionPasses(c, ctx) {
@@ -464,7 +486,7 @@ export function createDemoBackend() {
       if (ctx.cancelled) return;
       if (a.action || a.service) {
         const [domain, svc] = (a.action || a.service).split('.');
-        try { await service(domain, svc, a.data || {}, a.target || {}); } catch (e) { console.warn('Demo automation step failed:', e.message); }
+        try { await service(domain, svc, fill(a.data || {}, ctx), a.target || {}); } catch (e) { console.warn('Demo automation step failed:', e.message); }
       } else if (a.delay != null) {
         let left = delayMs(a.delay);
         while (left > 0 && !ctx.cancelled) { await sleep(Math.min(left, 250)); left -= 250; }
@@ -580,6 +602,7 @@ export function createDemoBackend() {
       shift = Date.now() - Date.parse(hist.to);
       const restored = loadSaved();
       if (!restored) buildFromSnapshot(home, autos, hist);
+      quakeWatch();
       // States first, so screens built when the registry arrives already have them.
       emit({ type: 'all', states: [...states.values()] });
       emitRegistry();
@@ -590,7 +613,23 @@ export function createDemoBackend() {
     }
   }
 
+  // The Evra add-on's earthquake watch (evra/rootfs/usr/local/bin/evra-quake) keeps this sensor; in the
+  // demo it's always running and has seen one small quake.
+  function quakeWatch() {
+    const id = 'sensor.evra_quake_watch';
+    const old = states.get(id);
+    const t = nowIso();
+    states.set(id, {
+      entity_id: id, state: 'ok', last_changed: old?.last_changed || t, last_updated: t, context: { id: 'demo', parent_id: null, user_id: null },
+      attributes: {
+        friendly_name: 'Evra deprem izleme', icon: 'mdi:waveform', sources: ['AFAD', 'Kandilli'], last_check: t, error: null,
+        last_quake: old?.attributes?.last_quake || { magnitude: 4.1, distance_km: 62, intensity: 3, place: 'Marmara Denizi, Gemlik (Bursa)', time: new Date(Date.now() - 26 * 3600e3).toISOString().replace(/\.\d+Z$/, 'Z'), source: 'AFAD' },
+      },
+    });
+  }
+
   function startTicking() {
+    timers.push(setInterval(() => { if (states.has('sensor.evra_quake_watch')) set('sensor.evra_quake_watch', 'ok', { last_check: nowIso() }); }, 5 * 60e3));
     // Plugs that are on wobble around their usual power and add up energy.
     timers.push(setInterval(() => {
       for (const s of states.values()) {
@@ -919,6 +958,9 @@ export function createDemoBackend() {
       eventListeners.add(entry);
       return () => eventListeners.delete(entry);
     },
+
+    // Fires a Home Assistant event (earthquake mode's test, js/quake.js).
+    async fireEvent(eventType, data = {}) { fireEvent(eventType, data); },
 
     // demo-only controls
     simulate: {

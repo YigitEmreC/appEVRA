@@ -1,0 +1,12 @@
+#!/usr/bin/with-contenv bashio
+# shellcheck shell=bash
+# Evra's earthquake watch (usr/local/bin/evra-quake): reads AFAD and Kandilli and tells
+# Home Assistant about quakes felt at the home (event evra_earthquake). Evra's earthquake
+# mode in the app decides what the home does. Off with the add-on option earthquake_watch.
+
+if bashio::config.false 'earthquake_watch'; then
+  bashio::log.info "Earthquake watch is off (add-on option earthquake_watch)"
+  exec sleep infinity
+fi
+
+exec python3 /usr/local/bin/evra-quake

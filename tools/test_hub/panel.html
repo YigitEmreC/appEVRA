@@ -73,7 +73,10 @@
     <div class="login">
       <span class="muted">Username</span><code id="user"></code><button data-copy="user">Copy</button>
       <span class="muted">Password</span><code id="pass"></code><button data-copy="pass">Copy</button>
+      <span class="muted">Add-on token</span><code id="addontoken"></code><button data-copy="addontoken">Copy</button>
     </div>
+    <p class="muted small">The add-on token stands in for the Supervisor's: Evra's earthquake watch runs against this hub with
+      <code>python appEVRA/evra/rootfs/usr/local/bin/evra-quake --hass http://localhost:8123 --token &lt;add-on token&gt;</code>.</p>
     <p class="muted small" id="origins"></p>
   </section>
 
@@ -125,6 +128,7 @@
     <h2>IR learning</h2>
     <p class="muted small">Pretend someone points their own remote at the IR module and presses a key (for Evra's "teach a key" screen).</p>
     <div class="row"><button id="irpress">Press a remote key at the IR module</button></div>
+    <div class="row"><button id="quake">An earthquake felt strongly here (Evra earthquake mode)</button></div>
   </section>
 
   <section class="card">
@@ -180,6 +184,7 @@ function render(s) {
   $('addr').textContent = location.origin;
   $('user').textContent = s.login.username;
   $('pass').textContent = s.login.password;
+  $('addontoken').textContent = s.addon_token || '';
   $('origins').textContent = `The app must run at ${s.origins.join(' or ')} (start the hub with --origin to allow another address).`;
   $('permit').classList.toggle('on', s.permit_left > 0);
   $('permit').lastElementChild.textContent = s.permit_left > 0 ? `Pairing open · ${Math.floor(s.permit_left / 60)}:${String(s.permit_left % 60).padStart(2, '0')}` : 'Pairing closed';
@@ -225,6 +230,7 @@ $('clearnotes').addEventListener('click', () => act({ kind: 'clear-notifications
 $('pushtest').addEventListener('click', () => act({ kind: 'push-test' }));
 $('mkupdate').addEventListener('click', () => act({ kind: 'update-available' }));
 $('irpress').addEventListener('click', () => act({ kind: 'ir-receive' }));
+$('quake').addEventListener('click', () => act({ kind: 'quake', intensity: 6 }));
 $('reset').addEventListener('click', () => { if (confirm('Reset the test home to the snapshot?')) act({ kind: 'reset' }); });
 refresh();
 setInterval(refresh, 1500);

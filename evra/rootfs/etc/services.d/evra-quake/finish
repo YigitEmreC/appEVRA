@@ -1,0 +1,8 @@
+#!/usr/bin/env bashio
+# shellcheck shell=bash
+# The earthquake watch stopped: s6 starts it again after a moment. Only the web server's
+# stopping stops the whole add-on (services.d/evra/finish).
+if [[ "${1}" -ne 0 ]] && [[ "${1}" -ne 256 ]]; then
+  bashio::log.warning "Evra's earthquake watch stopped (code ${1}); starting it again"
+  sleep 3
+fi

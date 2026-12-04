@@ -3,9 +3,12 @@
 Covers what the app's editor and the home's own automations use: state and
 numeric triggers (with "for"), time and sun triggers; state, numeric, time,
 sun, trigger, and/or/not conditions; actions, delays, repeat, if, choose and
-stop. Templates can't be evaluated here, so template conditions pass.
+stop. Templates can't be evaluated here, so template conditions pass; the only
+template filled in is {{ trigger.event.data.<key> }} (Evra's earthquake mode). Event
+triggers match event_data exactly, like Home Assistant.
 """
 import asyncio
+import re
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -14,6 +17,20 @@ from world import ServiceNotFound, HassError, iso, new_id
 
 def as_list(x):
     return [] if x is None else (x if isinstance(x, list) else [x])
+
+
+EVENT_DATA = re.compile(r"\{\{\s*trigger\.event\.data\.(\w+)\s*\}\}")
+
+
+def fill(value, trigger):
+    if isinstance(value, str):
+        data = (trigger.get("event") or {}).get("data") or {}
+        return EVENT_DATA.sub(lambda m: str(data.get(m.group(1), "")), value)
+    if isinstance(value, list):
+        return [fill(v, trigger) for v in value]
+    if isinstance(value, dict):
+        return {k: fill(v, trigger) for k, v in value.items()}
+    return value
 
 
 def seconds(d):
@@ -51,6 +68,18 @@ class Engine:
     @staticmethod
     def kind(t):
         return t.get("trigger") or t.get("platform")
+
+    # ---- event triggers ------------------------------------------------------------
+
+    def event_fired(self, event_type, data):
+        for config_id, cfg in list(self.world.automations.items()):
+            for t in as_list(cfg.get("triggers") or cfg.get("trigger")):
+                if self.kind(t) != "event" or event_type not in as_list(t.get("event_type")):
+                    continue
+                if all(data.get(k) == v for k, v in (t.get("event_data") or {}).items()):
+                    if self.enabled(config_id):
+                        self.start(config_id, {"platform": "event", "id": t.get("id"), "event": {"event_type": event_type, "data": data}})
+                    break
 
     # ---- state triggers ------------------------------------------------------------
 
@@ -250,7 +279,7 @@ class Engine:
             if svc:
                 domain, service = svc.split(".", 1)
                 try:
-                    await self.world.call_service(domain, service, a.get("data") or a.get("data_template") or {}, a.get("target"),
+                    await self.world.call_service(domain, service, fill(a.get("data") or a.get("data_template") or {}, trigger), a.get("target"),
                                                   {"id": new_id(), "parent_id": context["id"], "user_id": None}, source="automation")
                 except (ServiceNotFound, HassError, KeyError, ValueError) as e:
                     if a.get("continue_on_error"):
