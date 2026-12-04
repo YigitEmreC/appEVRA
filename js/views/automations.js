@@ -186,10 +186,20 @@ function drawIdeas(el) {
   );
 }
 
-function capChip(cap, device, missing = false, optional = false) {
+function capChip(cap, device, missing = false, optional = false, hint = null, name = null) {
   const c = CAPS[cap];
   if (!c) return null;
-  const label = device ? deviceName(device) : c.name;
+  const label = name || (device ? deviceName(device) : c.name);
+  if (missing && hint?.state) {
+    return h('span', { class: 'idea-chip missing', title: "Bu fikir TV'nin açık olup olmadığını bilmeli; kızılötesi kumanda yalnızca gönderir, bunu bilemez." },
+      icon(c.icon, 14), `${hint.remote.name || c.name}: açık olduğunu bilemez`);
+  }
+  if (missing && hint) {
+    // The remote is there; it only needs its Aç / Kapat keys taught.
+    const keys = hint.lack.map((k) => `"${k}"`).join(' ve ');
+    return h('a', { class: 'idea-chip missing', href: `#/remotes/keys/${encodeURIComponent(hint.remote.id)}`, title: `${hint.remote.name || c.name}: ${keys} tuşunu öğretin (Güç tuşu aç mı kapat mı bilinemez)` },
+      icon(c.icon, 14), `${hint.remote.name || c.name}: ${keys} tuşunu öğretin`, icon('plus', 12));
+  }
   if (missing) {
     const why = optional ? `İsteğe bağlı: ${c.name}` : `Gerekli: ${c.name.toLocaleLowerCase('tr-TR')}`;
     return h('a', { class: `idea-chip missing${optional ? ' optional' : ''}`, href: `#/devices/add/${c.products[0]}`, title: `${why}. Katalogda görmek için dokunun.`, 'aria-label': `${why}. Katalogda görün.` },
@@ -198,7 +208,7 @@ function capChip(cap, device, missing = false, optional = false) {
   return h('span', { class: 'idea-chip', title: c.name }, icon(c.icon, 14), label);
 }
 
-function ideaCard({ idea, ready, missing, uses, optionalMissing }) {
+function ideaCard({ idea, ready, missing, uses, hints = {}, optionalMissing }) {
   const usedCaps = new Set();
   const used = uses.filter((u) => {
     // One chip per device, even if it does two jobs (motion and presence...).
@@ -214,8 +224,8 @@ function ideaCard({ idea, ready, missing, uses, optionalMissing }) {
       ready ? null : h('span', { class: 'idea-lock', title: 'Başka cihaz gerekiyor' }, icon('lock', 14))),
     h('p', { class: 'idea-text' }, idea.text),
     h('div', { class: 'idea-chips' },
-      used.map((u) => capChip(u.cap, u.device)),
-      missing.map((c) => capChip(c, null, true)),
+      used.map((u) => capChip(u.cap, u.device, false, false, null, u.name)),
+      missing.map((c) => capChip(c, null, true, false, hints[c])),
       ready ? optionalMissing.map((c) => capChip(c, null, true, true)) : null),
     ready ? h('a', { class: 'btn primary small', href: `#/automations/new?idea=${idea.id}` }, icon('sparkle', 14), 'Kur') : null);
 }

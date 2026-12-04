@@ -12,6 +12,8 @@ import { HOME } from './config.js';
 import { store, userDevices, deviceEntities, deviceName, areaName } from './store.js';
 import { productForDevice } from './catalog.js';
 import { notifyActions } from './notify-links.js';
+import { remotes, remoteName } from './remote-list.js';
+import { keyAction } from './ir.js';
 
 // ---- what devices can do, and which catalogue products do it ------------------
 
@@ -26,7 +28,7 @@ export const CAPS = {
   plug: { name: 'Akıllı priz', icon: 'plug', products: ['plug', 'zigbee-plug'] },
   power: { name: 'Enerji ölçen priz', icon: 'bolt', products: ['plug', 'zigbee-plug', 'energy-meter'] },
   tv: { name: 'TV kumandası (IR)', icon: 'tv', products: ['ir-remote'] },
-  heater: { name: 'Isıtıcı kumandası (IR)', icon: 'heater', products: ['ir-remote'] },
+  heater: { name: 'Klima ya da ısıtıcı kumandası (IR)', icon: 'heater', products: ['ir-remote'] },
   trv: { name: 'Radyatör vanası ya da termostat', icon: 'thermostat', products: ['trv', 'thermostat'] },
   boiler: { name: 'Kombi rölesi', icon: 'toggle', products: ['boiler-relay'] },
   smoke: { name: 'Duman dedektörü', icon: 'smoke', products: ['smoke'] },
@@ -129,8 +131,28 @@ export function scanHome() {
     const hum = ids.find(FIND.humidity);
     if (hum) add('humidity', d, hum);
   }
+  // The person's own TV and AC remotes (Kumandalar). An automation can't know whether a
+  // toggling "Güç" would switch the device on or off, so they need separate Aç / Kapat keys;
+  // otherwise `hints` says which keys to teach.
+  const hints = {};
+  for (const r of remotes()) {
+    const cap = r.kind !== 'builtin' && IR_CAPS[r.type];
+    const device = cap && store.devices.get(r.module);
+    if (!device) continue;
+    const on = keyAction(r, 'power_on');
+    const off = keyAction(r, 'power_off');
+    const lack = [...(cap === 'heater' && !on ? ['Aç'] : []), ...(!off ? ['Kapat'] : [])];
+    if (!lack.length) (have[cap] ||= []).push({ device, entity: null, on, off, name: remoteName(r) });
+    else hints[cap] ||= { remote: r, lack };
+  }
+  have.hints = hints;
   return have;
 }
+const IR_CAPS = { tv: 'tv', ac: 'heater', heater: 'heater' };
+
+// Ideas that need to know the device is on (state) can only use Evra's built-in TV/heater
+// remotes, which track it; a remote of the person's own only sends.
+const haveFor = (idea, have) => (idea.state ? Object.fromEntries(Object.entries(have).map(([c, l]) => [c, Array.isArray(l) ? l.filter((v) => !v.off) : l])) : have);
 
 // ---- small builders for automation configs ---------------------------------------
 
@@ -166,10 +188,14 @@ const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri'];
 const dark = () => is('sun.sun', 'below_horizon');
 const inRoom = (x) => ` (${x.room})`;
 
-// Only press a toggle-style power code when the tracker says it's in the other state.
+// Only press a toggle-style power code when the tracker says it's in the other state; a
+// remote of the person's own sends its Aç / Kapat key instead. `picked` is set by buildIdea.
+let picked = {};
 function powerIf(device, wantOn) {
+  const own = picked[device];
+  if (own?.off) return { conds: [], action: wantOn ? own.on : own.off };
   const cfg = HOME[device];
-  return { condition: is(cfg.tracker, wantOn ? 'off' : 'on'), action: press(cfg.buttons.power) };
+  return { conds: [is(cfg.tracker, wantOn ? 'off' : 'on')], action: press(cfg.buttons.power) };
 }
 
 // "Everyone has left": phones away from home (Home Assistant's zone.home counts the
@@ -233,7 +259,7 @@ export const IDEAS = [
     text: 'Pencere iki dakika açık kalırsa ısıtıcı kapanır, sokağı ısıtmazsınız.',
     build: (x) => {
       const p = powerIf('heater', false);
-      return { alias: 'Pencere açıkken ısıtıcıyı kapat', mode: 'single', triggers: [when(x.contact, 'on', 2)], conditions: [p.condition], actions: [p.action, note('Isıtıcı kapandı', `Pencere açık olduğu için ısıtıcı kapatıldı${inRoom(x)}.`)] };
+      return { alias: 'Pencere açıkken ısıtıcıyı kapat', mode: 'single', triggers: [when(x.contact, 'on', 2)], conditions: p.conds, actions: [p.action, note('Isıtıcı kapandı', `Pencere açık olduğu için ısıtıcı kapatıldı${inRoom(x)}.`)] };
     },
   },
   {
@@ -242,7 +268,7 @@ export const IDEAS = [
     text: 'On dakika 18°\'nin altında kalırsa ısıtıcı açılır (pencere sensörü varsa yalnızca pencere kapalıyken).',
     build: (x) => {
       const p = powerIf('heater', true);
-      return { alias: 'Soğukta ısıtıcıyı aç', mode: 'single', triggers: [drops(x.climate, 18, 10)], conditions: [p.condition, ...(x.has('contact') ? [is(x.contact, 'off')] : [])], actions: [p.action] };
+      return { alias: 'Soğukta ısıtıcıyı aç', mode: 'single', triggers: [drops(x.climate, 18, 10)], conditions: [...p.conds, ...(x.has('contact') ? [is(x.contact, 'off')] : [])], actions: [p.action] };
     },
   },
   {
@@ -251,7 +277,7 @@ export const IDEAS = [
     text: 'Beş dakika 23°\'nin üstünde kalırsa ısıtıcı enerji tasarrufu için kapanır.',
     build: (x) => {
       const p = powerIf('heater', false);
-      return { alias: 'Isınınca ısıtıcıyı kapat', mode: 'single', triggers: [rises(x.climate, 23, 5)], conditions: [p.condition], actions: [p.action] };
+      return { alias: 'Isınınca ısıtıcıyı kapat', mode: 'single', triggers: [rises(x.climate, 23, 5)], conditions: p.conds, actions: [p.action] };
     },
   },
   {
@@ -260,7 +286,7 @@ export const IDEAS = [
     text: 'Hafta içi 06:45\'te ısıtıcı açılır, alarm çaldığında oda sıcacık olur.',
     build: () => {
       const p = powerIf('heater', true);
-      return { alias: 'Sabah ısıtması', mode: 'single', triggers: [at('06:45')], conditions: [between('06:00', '10:00', WEEKDAYS), p.condition], actions: [p.action] };
+      return { alias: 'Sabah ısıtması', mode: 'single', triggers: [at('06:45')], conditions: [between('06:00', '10:00', WEEKDAYS), ...p.conds], actions: [p.action] };
     },
   },
   {
@@ -269,7 +295,7 @@ export const IDEAS = [
     text: '23:30\'da ısıtıcı hâlâ çalışıyorsa kapanır.',
     build: () => {
       const p = powerIf('heater', false);
-      return { alias: 'Yatma saatinde ısıtıcıyı kapat', mode: 'single', triggers: [at('23:30')], conditions: [p.condition], actions: [p.action] };
+      return { alias: 'Yatma saatinde ısıtıcıyı kapat', mode: 'single', triggers: [at('23:30')], conditions: p.conds, actions: [p.action] };
     },
   },
   {
@@ -426,7 +452,7 @@ export const IDEAS = [
 
   // ---- entertainment
   {
-    id: 'tv-ambient', category: 'Entertainment', icon: 'tv', needs: ['tv', 'colour'],
+    id: 'tv-ambient', category: 'Entertainment', icon: 'tv', needs: ['tv', 'colour'], state: true,
     title: 'TV açılınca film ışığı',
     text: 'Akşam TV\'yi açınca ışık yumuşak bir mora kısılır.',
     build: (x) => ({ alias: 'TV ile film ışığı', mode: 'single', triggers: [when(HOME.tv.tracker, 'on')], conditions: [dark()], actions: [lightOn(x.colour, 20, KELVIN_WARM, PURPLE)] }),
@@ -437,7 +463,7 @@ export const IDEAS = [
     text: 'TV açıkken 30 dakika hareket olmazsa kapanır.',
     build: (x) => {
       const p = powerIf('tv', false);
-      return { alias: 'Kimse izlemiyorsa TV\'yi kapat', mode: 'single', triggers: [when(x.motion, 'off', 30)], conditions: [p.condition], actions: [p.action] };
+      return { alias: 'Kimse izlemiyorsa TV\'yi kapat', mode: 'single', triggers: [when(x.motion, 'off', 30)], conditions: p.conds, actions: [p.action] };
     },
   },
 
@@ -589,12 +615,18 @@ export const IDEAS = [
 // Every idea with whether it can be set up now, the devices it would use and
 // what's missing.
 export function ideasForHome() {
-  const have = scanHome();
+  const all = scanHome();
   return IDEAS.map((idea) => {
+    const have = haveFor(idea, all);
     const missing = idea.needs.filter((c) => !have[c]?.length);
     const pick = choose(idea, have);
-    const uses = [...idea.needs, ...(idea.optional || [])].filter((c) => have[c]?.length).map((c) => ({ cap: c, device: pick[c]?.device }));
-    return { idea, ready: !missing.length, missing, uses, optionalMissing: (idea.optional || []).filter((c) => !have[c]?.length) };
+    const uses = [...idea.needs, ...(idea.optional || [])].filter((c) => have[c]?.length).map((c) => ({ cap: c, device: pick[c]?.device, name: pick[c]?.name }));
+    // A remote that is there but lacks keys: say which to teach. Ideas needing state can't use
+    // the person's own remotes at all, whatever keys they have: say so.
+    const hints = idea.state ? Object.fromEntries(Object.keys(IR_CAPS).map((t) => IR_CAPS[t])
+      .filter((c) => all.hints[c] || all[c]?.some((v) => v.off)).map((c) => [c, { remote: all.hints[c]?.remote || { name: all[c].find((v) => v.off).name }, state: true }]))
+      : all.hints;
+    return { idea, ready: !missing.length, missing, uses, hints, optionalMissing: (idea.optional || []).filter((c) => !have[c]?.length) };
   });
 }
 
@@ -616,9 +648,10 @@ function choose(idea, have) {
 export function buildIdea(id) {
   const idea = IDEAS.find((i) => i.id === id);
   if (!idea) return null;
-  const have = scanHome();
+  const have = haveFor(idea, scanHome());
   if (idea.needs.some((c) => !have[c]?.length)) return null;
   const pick = choose(idea, have);
+  picked = pick;
   const first = pick[idea.needs[0]];
   const powerDevice = pick.power?.device;
   const x = {

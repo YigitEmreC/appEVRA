@@ -80,7 +80,7 @@ export const PRODUCTS = [
     id: 'smoke', category: 'security', kind: 'smoke', icon: 'smoke',
     name: 'Akıllı Duman Dedektörü', nameEn: 'Smart smoke detector',
     model: 'Aqara SD-S01D', protocol: 'Zigbee', pairing: 'zigbee', match: ['SD-S01D', 'JY-GZ-01AQ'],
-    pairHint: 'Düğmeye ışığı mavi yanıp sönene kadar basılı tutun.',
+    pairHint: 'Düğmeye hızlıca 3 kez basın; ışık mavi yanıp söner. Basılı tutmayın: bu alarm testidir (kırmızı-sarı-yeşil ışık ve siren). Kurulum bitene kadar birkaç saniyede bir kısa basın.',
     emergency: 'Yalnızca uyarır; itfaiyeyi aramaz. Acil durumda 112\'yi arayın.',
   },
   {

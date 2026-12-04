@@ -423,6 +423,23 @@ export function buildButtons(rows) {
   return { buttons: buttons.filter((b) => b.k !== 'x' || (!seen.has(b.l) && seen.add(b.l))), skipped };
 }
 
+/**
+ * One key of a saved remote as a Home Assistant action, for automations; null when it can't be.
+ * shortcut: only blaster modules (a remote.* entity); ESPHome modules need their send service,
+ * which is looked up asynchronously, so their remotes aren't offered to automations yet.
+ */
+export function keyAction(r, k) {
+  const b = r.buttons?.find((x) => x.k === k);
+  const e = b && deviceEntities(r.module).find((x) => x.entity_id.startsWith('remote.'));
+  if (!e) return null;
+  const target = { entity_id: e.entity_id };
+  if (b.stored) return { action: 'remote.send_command', target, data: { device: b.stored.device, command: b.stored.command } };
+  const format = BLASTERS[e.platform]?.format;
+  if (!format) return null;
+  const pulses = encode(buttonCode(b));
+  return { action: 'remote.send_command', target, data: { command: `b64:${format === 'broadlink' ? broadlinkCode(pulses) : tuyaCode(pulses)}` } };
+}
+
 export const buttonCode = (b) => (b.stored ? { stored: b.stored } : Array.isArray(b.raw) ? { raw: b.raw }
   : { protocol: b.p, device: b.d, subdevice: b.s, function: b.f });
 
@@ -503,7 +520,7 @@ export function pretendPress() {
 
 // The keys a kind of remote usually has (the rest can be added with their own name).
 const TYPE_KEYS = {
-  tv: ['power', 'input', 'mute', 'vol_up', 'vol_down', 'ch_up', 'ch_down', 'up', 'down', 'left', 'right', 'ok', 'back', 'home', 'menu', 'exit', 'info', 'netflix', 'youtube', 'play', 'pause', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7', 'd8', 'd9', 'd0'],
+  tv: ['power', 'power_on', 'power_off', 'input', 'mute', 'vol_up', 'vol_down', 'ch_up', 'ch_down', 'up', 'down', 'left', 'right', 'ok', 'back', 'home', 'menu', 'exit', 'info', 'netflix', 'youtube', 'play', 'pause', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7', 'd8', 'd9', 'd0'],
   ac: ['power', 'power_on', 'power_off', 'temp_up', 'temp_down', 'mode', 'fan_speed', 'swing', 'timer', 'sleep'],
   fan: ['power', 'fan_speed', 'swing', 'mode', 'timer'],
   audio: ['power', 'input', 'mute', 'vol_up', 'vol_down', 'play', 'pause', 'stop', 'prev', 'next'],
