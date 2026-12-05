@@ -131,6 +131,9 @@ function slider(list, modules, cleanup) {
     slides.forEach((s, k) => { s.inert = k !== i; });
     prev.disabled = i === 0;
     next.disabled = i === last;
+    // Many remotes: the tab row scrolls on its own; bring the chosen one in (not the page, if the row is off screen).
+    const bar = tabBar.getBoundingClientRect();
+    if (bar.bottom > 0 && bar.top < window.innerHeight) tabs[i].scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
     fitHeight();
     saveSettings({ remote: items[i].id });
   }

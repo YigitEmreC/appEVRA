@@ -120,6 +120,12 @@
    ========================================================================= */
 * { box-sizing: border-box; }
 html, body { margin: 0; }
+/* Safety net: nothing may make the app wider than the screen (no sideways page scroll on phones). */
+html, body { overflow-x: clip; }
+.view { min-width: 0; overflow-wrap: anywhere; }
+.segmented { max-width: 100%; }
+.segmented:not(.remote-tabs) { flex-wrap: wrap; }
+.view :is(pre, table) { max-width: 100%; overflow-x: auto; }
 body {
   background: var(--bg);
   color: var(--text);
@@ -500,6 +506,10 @@ p { margin: 0; }
 .remote-nav { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .remote-nav .icon-btn:disabled { opacity: 0.35; }
 .remote-tabs button { display: inline-flex; align-items: center; gap: 7px; padding: 8px 18px; }
+/* Many remotes: the tab row scrolls sideways inside itself, the page never gets wider than the phone. */
+.remote-tabs { flex: 1 1 auto; min-width: 0; max-width: max-content; overflow-x: auto; scrollbar-width: none; }
+.remote-tabs::-webkit-scrollbar { display: none; }
+.remote-tabs button { flex: none; }
 .remote-track {
   display: flex; align-items: flex-start;
   overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain;
