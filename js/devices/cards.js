@@ -256,15 +256,27 @@ function relayCard({ device, ids, cleanup, title, iconName }) {
 function coverCard({ device, ids, cleanup, title, iconName }) {
   const id = pick(ids, (i) => domainOf(i) === 'cover');
   const btn = (svc, ico, label) => h('button', { class: 'ir-btn', type: 'button', 'aria-label': label, title: label, onclick: () => store.call('cover', svc, id) }, icon(ico, 20), h('span', { class: 'ir-text' }, label));
-  const pos = slider({ label: 'Konum', min: 0, max: 100, onCommit: (v) => store.call('cover', 'set_cover_position', id, { position: v }) });
+  let goal = null; // where a move set here is going, for the status line
+  let wasMoving = false;
+  const pos = slider({ label: 'Konum', min: 0, max: 100, onCommit: (v) => {
+    goal = v;
+    // Back to where it is: from there the slider follows the curtain (below), not jumps ahead.
+    pos.set(store.get(id)?.attributes?.current_position ?? null);
+    store.call('cover', 'set_cover_position', id, { position: v });
+  } });
   const c = deviceCard({ title, iconName, tone: TONES.cover },
     h('div', { class: 'cover-row' }, btn('open_cover', 'up', 'Aç'), btn('stop_cover', 'stop', 'Durdur'), btn('close_cover', 'down', 'Kapat')),
     pos, footer(device, ids, cleanup));
   cleanup.push(store.watch(id, (s) => {
     const p = s?.attributes?.current_position;
-    pos.set(p ?? null, !isAvailable(s));
+    const moving = s?.state === 'opening' || s?.state === 'closing';
+    // Moving: the position comes about once a second, glide over that second; settled: a short glide.
+    pos.glide(p ?? null, moving ? 1000 : 350, !isAvailable(s));
     pos.hidden = p == null;
-    const text = !isAvailable(s) ? 'Ulaşılamıyor' : s.state === 'opening' ? 'Açılıyor…' : s.state === 'closing' ? 'Kapanıyor…'
+    if (!moving && wasMoving) goal = null;
+    wasMoving = moving;
+    const to = goal != null ? ` → %${goal}` : '';
+    const text = !isAvailable(s) ? 'Ulaşılamıyor' : s.state === 'opening' ? `Açılıyor…${to}` : s.state === 'closing' ? `Kapanıyor…${to}`
       : s.state === 'closed' ? 'Kapalı' : p != null ? `Açık · %${p}` : 'Açık';
     c.setState(text, isAvailable(s) && s.state !== 'closed');
   }));

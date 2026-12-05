@@ -90,7 +90,9 @@ export const SCRIPT_CONFIG = {
 };
 
 /** The template cover's fields (Home Assistant's template helper form, cover step). */
-export function coverFields(helper, travel, keys, soft = false) {
+// reverse: the motor runs the other way (its Aç key closes), so Aç and Kapat swap.
+export function coverFields(helper, travel, keys, soft = false, reverse = false) {
+  if (reverse) keys = { ...keys, open: keys.close, close: keys.open };
   const read = `{% set s = states('${helper}') %}{% set m = (s[5:] | from_json) if s.startswith('evra {') else ${EMPTY} %}`;
   const run = (to) => [{ action: 'script.turn_on', target: { entity_id: `script.${SCRIPT}` }, data: { variables: {
     to, helper, travel, soft: !!soft, blaster: keys.open.target.entity_id, open_key: keys.open.data, close_key: keys.close.data, stop_key: keys.stop.data,
@@ -118,7 +120,7 @@ async function waitFor(test, ms = 15000) {
  * Makes the curtain for remote r: { name, travel (s), areaId }. Returns r.cover to save:
  * { entity, entry, helper, travel }. Closes the curtain at the end so the count starts right.
  */
-export async function createCover(r, { name, travel, areaId, soft = false }) {
+export async function createCover(r, { name, travel, areaId, soft = false, reverse = false }) {
   const keys = coverKeys(r);
   if (!keys) throw new Error('Önce Aç, Kapat ve Durdur tuşlarını öğretin');
   const b = store.backend;
@@ -130,7 +132,7 @@ export async function createCover(r, { name, travel, areaId, soft = false }) {
     if (!(flow.menu_options || []).includes('cover')) { b.flowAbort(flow.flow_id); throw new Error('Home Assistant güncellenmeli (2025.8 ya da sonrası)'); }
     flow = await b.flowSubmit(flow.flow_id, { next_step_id: 'cover' });
   }
-  const done = await b.flowSubmit(flow.flow_id, { name, ...coverFields(helper, travel, keys, soft) });
+  const done = await b.flowSubmit(flow.flow_id, { name, ...coverFields(helper, travel, keys, soft, reverse) });
   if (done.type !== 'create_entry') {
     b.flowAbort(flow.flow_id);
     await b.deleteHelper('input_text', item.id).catch(() => {});
@@ -142,19 +144,19 @@ export async function createCover(r, { name, travel, areaId, soft = false }) {
   if (areaId) await b.updateEntity(entity, { area_id: areaId }).catch(() => {});
   await waitFor(() => store.get(helper));
   await store.call('cover', 'close_cover', entity);
-  return { entity, entry, helper, travel, soft };
+  return { entity, entry, helper, travel, soft, reverse };
 }
 
-/** A new travel time (or newly taught keys): rewrites the cover's actions. */
-export async function updateCover(r, travel, soft = false) {
+/** New settings (travel time, soft, reverse) or newly taught keys: rewrites the cover's actions. */
+export async function updateCover(r, travel, soft = false, reverse = false) {
   const keys = coverKeys(r);
   if (!keys) throw new Error('Aç, Kapat ve Durdur tuşları öğretilmiş olmalı');
   const b = store.backend;
   await b.saveScript(SCRIPT, SCRIPT_CONFIG);
   const flow = await b.optionsFlowStart(r.cover.entry);
-  const done = await b.optionsFlowSubmit(flow.flow_id, coverFields(r.cover.helper, travel, keys, soft));
-  if (done.type !== 'create_entry') { b.optionsFlowAbort(flow.flow_id); throw new Error('Home Assistant süreyi kaydetmedi'); }
-  return { ...r.cover, travel, soft };
+  const done = await b.optionsFlowSubmit(flow.flow_id, coverFields(r.cover.helper, travel, keys, soft, reverse));
+  if (done.type !== 'create_entry') { b.optionsFlowAbort(flow.flow_id); throw new Error('Home Assistant ayarları kaydetmedi'); }
+  return { ...r.cover, travel, soft, reverse };
 }
 
 /** Removes the curtain from Home Assistant (the remote and its keys stay). */

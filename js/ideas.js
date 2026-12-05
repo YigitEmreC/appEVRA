@@ -129,6 +129,7 @@ export function scanHome() {
         if (store.get(HOME[cap]?.buttons?.power)) add(cap, d, HOME[cap].buttons.power);
         continue;
       }
+      if (!FIND[cap]) continue; // made from other caps below (coverPair), not found on one device
       const entity = ids.find(FIND[cap]);
       if (entity) add(cap, d, entity);
     }

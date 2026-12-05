@@ -201,7 +201,7 @@ function drawIdeas(el) {
     later.length ? h('section', { class: 'idea-group' },
       h('h3', { class: 'group-title' }, 'Başka cihaz gerekiyor', h('span', { class: 'muted' }, ` · ${later.length}`)),
       h('p', { class: 'muted small' }, 'Bunlar henüz sizde olmayan Evra ürünleri gerektiriyor. Kesik çizgili etiketler eksik olanı gösterir; ürünü görmek için birine dokunun.'),
-      h('div', { class: 'idea-grid' }, later.map(ideaCard))) : null,
+      h('div', { class: 'idea-grid' }, later.map(ideaCard))) : '',
   );
 }
 

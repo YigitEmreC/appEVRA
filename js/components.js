@@ -39,19 +39,38 @@ export function slider({ label, min = 0, max = 100, step = 1, unit = '%', onComm
   const out = h('output', { class: 'slider-value' });
   const input = h('input', { type: 'range', min, max, step, 'aria-label': label });
   let dragging = false;
-  input.addEventListener('input', () => { dragging = true; out.textContent = input.value + unit; paint(); });
+  let anim = 0;
+  input.addEventListener('input', () => { cancelAnimationFrame(anim); dragging = true; out.textContent = input.value + unit; paint(); });
   input.addEventListener('change', () => { dragging = false; onCommit(Number(input.value)); });
-  function paint() {
-    const pct = ((input.value - min) / (max - min)) * 100;
+  function paint(v = input.value) {
+    const pct = ((v - min) / (max - min)) * 100;
     input.style.setProperty('--fill', pct + '%');
   }
   const wrap = h('div', { class: 'slider' }, h('div', { class: 'slider-top' }, h('span', null, label), out), input);
   wrap.set = (value, disabled = false) => {
     input.disabled = disabled;
     if (dragging || value == null) return;
+    cancelAnimationFrame(anim);
     input.value = value;
     out.textContent = value + unit;
     paint();
+  };
+  // Moves to value over ms instead of jumping (a curtain reporting its position once a second).
+  wrap.glide = (value, ms, disabled = false) => {
+    input.disabled = disabled;
+    if (dragging || value == null) return;
+    cancelAnimationFrame(anim);
+    const from = Number(input.value);
+    const t0 = performance.now();
+    const frame = (now) => {
+      const k = Math.min(1, (now - t0) / ms);
+      const v = from + (value - from) * k;
+      input.value = v;
+      out.textContent = Math.round(v) + unit;
+      paint(v);
+      if (k < 1) anim = requestAnimationFrame(frame);
+    };
+    anim = requestAnimationFrame(frame);
   };
   return wrap;
 }

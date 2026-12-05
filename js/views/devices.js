@@ -9,6 +9,10 @@ import { card } from '../components.js';
 import { deviceCardFor, kindIcon } from '../devices/cards.js';
 import { roomBadges, roomEntities, roomIcon, roomDevices, floorList, roomsByFloor, addFloor } from '../rooms.js';
 import { ambianceCard } from '../ambiance.js';
+import { coverBox } from './remotes.js';
+import { remotes, loadRemotes, onRemotes } from '../remote-list.js';
+import { irModules } from '../ir.js';
+import { whenConnected } from '../appdata.js';
 
 export function renderDevices(root, cleanup, ctx) {
   const [first, second] = ctx.params;
@@ -307,6 +311,22 @@ function renderRoom(root, cleanup, areaId) {
 
 // ---- device details -----------------------------------------------------------------------
 
+// A curtain made from an RF remote (rf-cover.js): its travel time, direction and end stop, here
+// as well as under Kumandalar. Fills in once the remotes and the IR modules have loaded.
+function rfCoverSettings(d, local) {
+  const body = h('div', null, h('p', { class: 'muted small' }, 'Yükleniyor…'));
+  const box = card({ title: 'Perde ayarları', iconName: 'curtain' }, body);
+  let modules = null;
+  const fill = () => {
+    const r = remotes().find((x) => x.cover?.entity === d.id.slice(2));
+    if (!modules) return;
+    body.replaceChildren(r ? coverBox(r, modules) || '' : h('p', { class: 'muted small' }, 'Bu perdenin kumandası bulunamadı.'));
+  };
+  local.push(onRemotes(fill));
+  whenConnected().then(() => Promise.all([loadRemotes(), irModules()])).then(([, m]) => { modules = m; fill(); }).catch(() => {});
+  return box;
+}
+
 function renderDetail(root, cleanup, deviceId) {
   const local = [];
   cleanup.push(() => local.forEach((fn) => fn()));
@@ -355,13 +375,14 @@ function renderDetail(root, cleanup, deviceId) {
       }));
     }));
     const own = deviceSettings(d, local);
+    const rfBox = d.virtual ? rfCoverSettings(d, local) : null;
     root.replaceChildren(
       backLink('#/devices', 'Cihazlar'),
       h('header', { class: 'detail-head' },
         h('span', { class: 'detail-icon' }, icon(kindIcon(d), 26)),
         h('div', null, h('h2', null, deviceName(d)), h('p', { class: 'muted' }, productLine(p, d, true)))),
       h('div', { class: 'detail-grid' },
-        h('div', { class: 'detail-main' }, deviceCardFor(d, local), own ? card({ title: 'Cihaz ayarları', iconName: 'gear' }, own) : null),
+        h('div', { class: 'detail-main' }, deviceCardFor(d, local), own ? card({ title: 'Cihaz ayarları', iconName: 'gear' }, own) : null, rfBox),
         h('div', { class: 'detail-side' },
           connectionCard(d, local),
           card({ title: 'Ayarlar', iconName: 'gear' },

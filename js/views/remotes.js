@@ -205,12 +205,16 @@ function manage(r, modules) {
 
 // An RF remote of a curtain motor as a real curtain (js/rf-cover.js): made in Home Assistant,
 // listed in Devices and its room, its position counted from the measured travel time.
-function coverBox(r, modules) {
+// Also on the curtain's own device page (devices.js).
+export function coverBox(r, modules) {
   if (r.type !== 'rf' || store.backend?.mode !== 'live') return null;
   const keys = coverKeys(r);
   const linked = r.cover && store.entities.has(r.cover.entity) ? r.cover : null;
   const m = modules.find((x) => x.id === r.module);
-  const openKey = r.buttons.find((b) => b.k === 'power_on') || r.buttons.find((b) => b.k === 'up');
+  const keyOf = (...ks) => ks.map((k) => r.buttons.find((b) => b.k === k)).find(Boolean);
+  // Measuring opens it: with "reverse" that's the remote's Kapat key.
+  const openKey = () => (reverse.checked ? keyOf('power_off', 'down') : keyOf('power_on', 'up'));
+  let didMeasure = false;
   // Text, not a number field: a Turkish keyboard types "12,5", which a number field throws away.
   const travel = h('input', { class: 'input', type: 'text', inputmode: 'decimal', value: r.cover?.travel ? String(r.cover.travel).replace('.', ',') : '', placeholder: 'ör. 18', 'aria-label': 'Tam açılma süresi (saniye)' });
   const measured = h('span', { class: 'muted small', role: 'status' });
@@ -218,10 +222,11 @@ function coverBox(r, modules) {
   let started = 0;
   measure.addEventListener('click', async () => {
     if (!started) {
-      try { await sendCode(m, buttonCode(openKey)); } catch { return; }
+      const key = openKey();
+      try { await sendCode(m, buttonCode(key)); } catch { return; }
       started = Date.now();
       measured.textContent = 'Perde açılıyor…';
-      setTimeout(() => sendCode(m, buttonCode(openKey)).catch(() => {}), 400); // twice, like the curtain itself (rf-cover.js)
+      setTimeout(() => sendCode(m, buttonCode(key)).catch(() => {}), 400); // twice, like the curtain itself (rf-cover.js)
       measure.replaceChildren(icon('check', 14), 'Tam açıldı');
       return;
     }
@@ -229,6 +234,7 @@ function coverBox(r, modules) {
     travel.value = String(secs).replace('.', ',');
     measured.textContent = `Ölçülen: ${travel.value} sn. Kaydetmeyi unutmayın.`;
     started = 0;
+    didMeasure = true;
     measure.replaceChildren(icon('clock', 14), 'Yeniden ölç');
   });
   const seconds = () => {
@@ -248,14 +254,20 @@ function coverBox(r, modules) {
   const soft = h('input', { type: 'checkbox', checked: !!r.cover?.soft });
   const softField = h('label', { class: 'check-row' }, soft, h('span', null, h('strong', null, 'Uçlarda da Evra durdursun'),
     h('small', { class: 'muted' }, " Perde fazla gidiyorsa (ör. aynı raydaki diğer perdeyi itiyorsa) açın ve süreyi, perdenin durmasını istediğiniz noktaya kadar ölçün. Açıkken tam açma ve kapamada da süre dolunca Durdur gider; konum uçlarda kendiliğinden düzelmez, arada bir Kapat'a basıp bitmesini bekleyin.")));
+  // The motor runs the other way round (its Aç closes it): Aç and Kapat swap.
+  const reverse = h('input', { type: 'checkbox', checked: !!r.cover?.reverse });
+  const reverseField = h('label', { class: 'check-row' }, reverse, h('span', null, h('strong', null, 'Yönü ters çevir'),
+    h('small', { class: 'muted' }, " Aç'a basınca perde kapanıyorsa açın: Aç ile Kapat yer değiştirir. Değiştirdikten sonra bir kez Kapat'a basıp bitmesini bekleyin, konum düzelir.")));
   const box = h('div', { class: 'rf-cover' }, h('strong', null, icon('curtain', 16), ' Perde olarak kullan'));
   if (linked) {
-    const save = h('button', { class: 'btn small primary', type: 'button' }, icon('check', 14), 'Süreyi kaydet');
+    const save = h('button', { class: 'btn small primary', type: 'button' }, icon('check', 14), 'Ayarları kaydet');
     save.addEventListener('click', () => run(save, async () => {
       const v = seconds();
       if (v === null) return;
-      await saveRemote({ ...r, cover: await updateCover(r, v, soft.checked) });
-      toast('Süre kaydedildi');
+      await saveRemote({ ...r, cover: await updateCover(r, v, soft.checked, reverse.checked) });
+      // Measuring left it fully open, behind Evra's back: an Aç (it's at its limit already) sets the count to 100.
+      if (didMeasure) { didMeasure = false; store.call('cover', 'open_cover', linked.entity).catch(() => {}); }
+      toast('Perde ayarları kaydedildi');
     }));
     const drop = h('button', { class: 'btn small danger', type: 'button' }, icon('trash', 14), 'Perdeyi kaldır');
     drop.addEventListener('click', () => run(drop, async () => {
@@ -265,7 +277,7 @@ function coverBox(r, modules) {
       toast('Perde kaldırıldı');
     }));
     box.append(h('p', { class: 'muted small' }, `Bu kumanda Cihazlar'da "${store.get(linked.entity)?.attributes?.friendly_name || remoteName(r)}" perdesi olarak görünür: Aç, Durdur, Kapat ve yüzde ayarı. Konum süreden hesaplanır; perdeyi elle ya da kendi kumandasıyla oynatırsanız bir sonraki tam açılış ya da kapanışta düzelir.`),
-      timeField, how, softField, h('div', { class: 'btn-row' }, save, h('span', { class: 'sep' }), drop));
+      timeField, how, reverseField, softField, h('div', { class: 'btn-row' }, save, h('span', { class: 'sep' }), drop));
     return box;
   }
   const deviceArea = store.devices.get(r.module)?.area_id || '';
@@ -276,14 +288,14 @@ function coverBox(r, modules) {
   make.addEventListener('click', () => run(make, async () => {
     const v = seconds();
     if (v === null) return;
-    const cover = await createCover(r, { name: remoteName(r), travel: v, areaId: room.value || null, soft: soft.checked });
+    const cover = await createCover(r, { name: remoteName(r), travel: v, areaId: room.value || null, soft: soft.checked, reverse: reverse.checked });
     await saveRemote({ ...r, cover });
     toast("Perde oluşturuldu ve kapanıyor; Cihazlar'da görünüyor");
   }));
   box.append(
     h('p', { class: 'muted small' }, "Perde motorunun kumandasıysa: Cihazlar'da ve odasında gerçek bir perde gibi görünür (Aç, Durdur, Kapat ve yüzde ayarı); sahnelerde, otomasyonlarda ve EvrAI'de kullanılır. Konum, tam açılma süresinden hesaplanır."),
     keys ? null : h('p', { class: 'hint warn' }, icon('alert', 16), 'Önce "Tuşları öğret ve düzelt"ten Aç, Kapat ve Durdur tuşlarını öğretin.'),
-    timeField, how, softField,
+    timeField, how, reverseField, softField,
     h('label', { class: 'field' }, h('span', null, 'Oda'), room),
     h('div', { class: 'btn-row' }, make));
   return box;
