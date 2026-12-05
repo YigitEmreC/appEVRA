@@ -729,7 +729,7 @@ const NOTES = {
   'fan-empty': ["Boş odada vantilatör çalışmaz.", "Hareketsiz yatan birini görmeyebilir."],
   'blinds-sunset': ["Akşam mahremiyet sağlar, kışın ısı kaybını azaltır.", "Gün batımını izlemek isterseniz elle açmanız gerekir."],
   'blinds-morning': ["Güne gün ışığıyla başlarsınız.", "Evde uyuyan varsa da açılır; hafta sonu saatini kendinize göre değiştirin."],
-  'curtains-together': ["Tek dokunuşla iki kanat; aynı raydaki perdeler çarpışmaz.", "Perdeyi kendi kumandasıyla oynatırsanız Evra görmez, diğeri gelmez."],
+  'curtains-together': ["Tek dokunuşla iki kanat; aynı raydaki perdeler çarpışmaz.", "Biri yüzdeye giderken diğerini tamamen açar ya da kapatır, kendi kumandasıyla oynatılanı görmez. Perdeleri cihaz sayfasından tek cihaz olarak bağlamak daha iyidir."],
   'curtains-wake': ["Yavaş açılış, iki perde aynı anda.", "Evde uyuyan varsa da açılır; saatleri kendinize göre değiştirin."],
   'curtains-noon': ["Öğle sıcağını keser, oda serin kalır.", "Kışın güneşin ısısını da keser, oda kararır."],
   'smoke-alarm': ["Uyurken bile herkes uyarılır, çıkış yolu aydınlanır.", "Mutfak dumanında yanlış alarm verebilir."],

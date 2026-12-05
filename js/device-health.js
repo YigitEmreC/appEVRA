@@ -262,6 +262,7 @@ export function tipsFor(d, p = productForDevice(d)) {
 }
 
 export function connectionCard(d, cleanup) {
+  if (d.group) return null; // a curtain group: each curtain's own page has its troubleshooting
   if (d.virtual) return rfCard(d);
   const p = productForDevice(d);
   const status = h('div', { class: 'conn-status' });

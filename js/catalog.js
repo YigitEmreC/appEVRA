@@ -316,7 +316,7 @@ for (const p of PRODUCTS) {
 const CORRECTED = {
   curtain: {
     catalogueModel: 'Şımart akıllı perde motoru (Bluetooth + 433 MHz kumanda)',
-    features: ['Ray ve motor birlikte', 'Kendi kumandasıyla da çalışır', 'Saat, sahne ve otomasyon desteği'],
+    features: ['Ray ve motor birlikte', 'Kendi kumandasıyla da çalışır', 'Saat, sahne ve otomasyon desteği', 'Aynı penceredeki perdeler tek cihaz olarak bağlanabilir'],
     setup: [
       'Pencere genişliği ölçülür, uygun uzunlukta ray hazırlanır.',
       'Teknisyen rayı monte eder, motoru takar, perdeyi asar; motor kendi kumandasıyla eşleştirilir (iki motorda her biri kumandanın ayrı kanalına).',
@@ -325,10 +325,12 @@ const CORRECTED = {
     howItWorks: "Motor kayışı çekerek perdeyi ray üzerinde kaydırır. Evra, motorun kendi 433 MHz kumandasının sinyalini IR + RF modülünden gönderir; Wi-Fi ve internet gerekmez. Motor nerede olduğunu söylemediği için konum, tam açılma süresinden hesaplanır.",
     troubleshooting: [
       { problem: "Evra'dan basınca perde hiç tepki vermiyor", solution: "Önce motorun kendi kumandasıyla deneyin. Kumandayla da çalışmıyorsa motorun elektriğini kontrol edin. Kumandayla çalışıyorsa IR + RF modülü prizde ve ışığı yanıyor mu bakın; modülü perdeye yaklaştırın (arada kalın duvar olmasın), gerekirse tuşları yeniden öğretin (Kumandalar → Tuşları öğret ve düzelt)." },
+      { problem: 'Bazen hiç, bazen tek, bazen iki perde birden çalışıyor', solution: "Perde ayarları → Sinyal testi'ni yapın (1 dakika). Motor ikinci basışı yeni komut sayıyorsa Evra her tuşu bir kez gönderecek şekilde ayarlanır; sonra Ayarları kaydet. Test \"hiç kıpırdamadı\" derse sinyal zayıftır: IR + RF modülünü perdeye yaklaştırın ve tuşları yeniden öğretin. İki perdeyi cihaz sayfasından tek cihaz olarak bağlayın; ayrı \"Perdeler birlikte\" otomasyonunu kaldırın." },
+      { problem: "Kapat'a her basışta perde biraz daha uca gidiyor, konum kayıyor", solution: "\"Uçlarda da Evra durdursun\" açıkken zaten kapalı perdeye Kapat her seferinde yaklaşık 1 saniye daha itiyordu (v124 ve öncesi). Uygulamayı güncelleyin ve Perde ayarları → Ayarları kaydet. Perdeyi kendi kumandasıyla uca getirip Konumu düzelt → Perde şu an tam kapalı'ya basın. Asıl çözüm: motorun uç noktalarını Şımart uygulamasından ayarlayıp bu seçeneği kapatmak." },
       { problem: 'Komutu bazen duymuyor', solution: 'Evra her tuşu iki kez gönderir. Hâlâ kaçırıyorsa IR + RF modülünü perdeye yaklaştırın.' },
       { problem: "Doğru yere gelince durmuyor, ancak ikinci Durdur'la duruyor", solution: "Evra Durdur'u iki kez, 1,2 saniye sonra bir kez daha gönderir. Uygulama güncellendikten sonra perdenin sayfasında Perde ayarları → Ayarları kaydet'e bir kez basın." },
       { problem: "Aç'a basınca perde kapanıyor", solution: 'Perde ayarları → Yönü ters çevir → Ayarları kaydet. Aç ile Kapat yer değiştirir, konum da çevrilir.' },
-      { problem: 'Gösterilen yüzde yanlış', solution: "Perde kendi kumandasıyla ya da elle oynatıldıysa Evra bunu görmez. Bir kez Kapat'a basıp bitmesini bekleyin; sürekli kayıyorsa Perde ayarlarında tam açılma süresini yeniden ölçün." },
+      { problem: 'Gösterilen yüzde yanlış', solution: "Perde kendi kumandasıyla ya da elle oynatıldıysa Evra bunu görmez. Perdeyi bir uca getirip Perde ayarları → Konumu düzelt'e basın (perde hareket etmez); sürekli kayıyorsa tam açılma süresini yeniden ölçün." },
       { problem: 'İki perde birlikte açılacakken biri kalıyor', solution: "Aynı modülden giden sinyaller sıraya alınır; ikinci perde yaklaşık 1 saniye sonra başlar. Güncellemeden sonra perdelerden birinde Ayarları kaydet'e bir kez basın." },
       { problem: 'Aynı raydaki perdeler ortada birbirini itiyor', solution: "Motorun uç noktası (limit) yanlış: Şımart uygulamasından (telefonun Bluetooth'u açık, perdenin yanında) limitleri ayarlayın. Olmazsa Perde ayarları → Uçlarda da Evra durdursun." },
       { problem: "Tuya / Smart Life'ta çevrimdışı (hata 2001)", solution: "Bu motor yalnızca Bluetooth'ludur; Tuya bulutuna ancak bir Tuya Bluetooth ağ geçidiyle bağlanır. Evra'da kumandasıyla kullanın; Tuya'dan gelen çevrimdışı kopyasını Cihazlar'dan kaldırın." },

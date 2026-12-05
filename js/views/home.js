@@ -1,5 +1,5 @@
 import { HOME } from '../config.js';
-import { store, runQuickAction, userDevices, sortedAreas, entityArea, deviceName, areaName } from '../store.js';
+import { store, runQuickAction, userDevices, tileDevices, sortedAreas, entityArea, deviceName, areaName } from '../store.js';
 import { h, num, numVal, relTime, isOn, isAvailable, toast, loadSettings, saveSettings } from '../util.js';
 import { icon } from '../icons.js';
 import { outsideNow, onWeather } from '../weather.js';
@@ -149,7 +149,7 @@ export function renderHome(root, cleanup) {
   };
 
   function drawDevices() {
-    const devs = userDevices();
+    const devs = tileDevices();
     const roomIds = new Set(rooms().map((a) => a.area_id));
     if (room !== 'all') {
       const list = visible(devs.filter((d) => d.area_id === room));
@@ -194,7 +194,7 @@ export function renderHome(root, cleanup) {
   function saveOrder(g) {
     const t = getCustom().tiles;
     const mine = [...g.children].map((el) => el.dataset.id);
-    setCustom({ tiles: { ...t, order: mergeOrder(ordered(userDevices(), t).map((d) => d.id), mine) } }, { rerender: false });
+    setCustom({ tiles: { ...t, order: mergeOrder(ordered(tileDevices(), t).map((d) => d.id), mine) } }, { rerender: false });
   }
 
   function tileTools(el, device, g) {

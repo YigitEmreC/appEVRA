@@ -79,12 +79,14 @@ export const store = {
       this.areas = new Map(msg.areas.map((a) => [a.area_id, a]));
       this.floors = new Map((msg.floors || []).map((f) => [f.floor_id, f]));
       this.entities = new Map(msg.entities.map((e) => [e.entity_id, e]));
-      // A template cover without a device (an RF curtain, js/rf-cover.js) shows as a device of its own.
+      // A template cover without a device (an RF curtain, js/rf-cover.js) shows as a device of its
+      // own; so does a cover group (curtains of one window, js/cover-group.js).
       for (const e of msg.entities) {
-        if (e.device_id || e.platform !== 'template' || !e.entity_id.startsWith('cover.')) continue;
+        const group = e.platform === 'group';
+        if (e.device_id || !(e.platform === 'template' || group) || !e.entity_id.startsWith('cover.')) continue;
         const id = `v:${e.entity_id}`;
-        this.devices.set(id, { id, virtual: true, name: e.original_name || e.entity_id, name_by_user: e.name || null, area_id: e.area_id || null,
-          manufacturer: 'Evra', model: 'Kumandalı perde (RF)', config_entries: e.config_entry_id ? [e.config_entry_id] : [], identifiers: [],
+        this.devices.set(id, { id, virtual: true, group, name: e.original_name || e.entity_id, name_by_user: e.name || null, area_id: e.area_id || null,
+          manufacturer: 'Evra', model: group ? 'Perde grubu' : 'Kumandalı perde (RF)', config_entries: e.config_entry_id ? [e.config_entry_id] : [], identifiers: [],
           disabled_by: e.disabled_by || null });
         this.entities.set(e.entity_id, { ...e, device_id: id });
       }
@@ -130,7 +132,7 @@ export function entityArea(entityId) {
 
 // Devices shown in Home and the Devices screen (hides Home Assistant's own parts).
 export function isUserDevice(d) {
-  if (!d) return false;
+  if (!d || d.group) return false; // a curtain group: its curtains are the devices (tileDevices shows it)
   if (d.disabled_by) return false; // switched off, or removed when it couldn't be reached (live.js removeDevice)
   if (productForDevice(d)) return true;
   if (d.entry_type === 'service') return false;
@@ -141,6 +143,25 @@ export function isUserDevice(d) {
 
 export function userDevices() {
   return [...store.devices.values()].filter(isUserDevice)
+    .sort((a, b) => deviceName(a).localeCompare(deviceName(b)));
+}
+
+// Curtain groups (js/cover-group.js) with their curtains' entity ids.
+export function coverGroups() {
+  return [...store.devices.values()].filter((d) => d.group && !d.disabled_by)
+    .map((d) => ({ device: d, members: store.get(d.id.slice(2))?.attributes?.entity_id || [] }));
+}
+
+// The group a cover entity is in, if any.
+export function groupOf(entityId) {
+  return coverGroups().find((g) => g.members.includes(entityId))?.device || null;
+}
+
+// Home's tiles: a curtain group's tile instead of its curtains' (they stay in Devices).
+export function tileDevices() {
+  const groups = coverGroups();
+  const inGroup = new Set(groups.flatMap((g) => g.members));
+  return [...userDevices().filter((d) => !deviceEntities(d.id).some((e) => inGroup.has(e.entity_id))), ...groups.map((g) => g.device)]
     .sort((a, b) => deviceName(a).localeCompare(deviceName(b)));
 }
 

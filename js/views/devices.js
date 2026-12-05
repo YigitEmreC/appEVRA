@@ -1,7 +1,8 @@
 import { CATEGORIES, PRODUCTS, productById, productForDevice, PAIRING_LABEL } from '../catalog.js';
 import { offlineBanner, connectionCard } from '../device-health.js';
 import { deviceSettings } from '../device-settings.js';
-import { store, userDevices, sortedAreas, deviceName, areaName, deviceEntities } from '../store.js';
+import { store, userDevices, coverGroups, groupOf, sortedAreas, deviceName, areaName, deviceEntities } from '../store.js';
+import { createCoverGroup, removeCoverGroup } from '../cover-group.js';
 import { h, num, numVal, isAvailable, toast, sleep, fold } from '../util.js';
 import { icon } from '../icons.js';
 import { mascot } from '../mascot.js';
@@ -114,7 +115,7 @@ function renderList(root, cleanup, initialTab) {
   }
 
   function devicesPanel() {
-    const devs = userDevices().filter((d) => !query || fold(`${deviceName(d)} ${d.model} ${productForDevice(d)?.name || ''}`).includes(query));
+    const devs = [...userDevices(), ...coverGroups().map((g) => g.device)].filter((d) => !query || fold(`${deviceName(d)} ${d.model} ${productForDevice(d)?.name || ''}`).includes(query));
     if (!devs.length) {
       return h('div', { class: 'empty' }, icon('devices', 28), h('p', null, query ? 'Eşleşen cihaz yok.' : 'Henüz cihaz yok.'),
         h('a', { class: 'btn primary', href: '#/devices/add' }, icon('plus', 16), 'Cihaz ekle'));
@@ -327,6 +328,56 @@ function rfCoverSettings(d, local) {
   return box;
 }
 
+// Curtains on one window as one device (js/cover-group.js). On a group: its curtains and "undo".
+// On a curtain: its group, or a form to link it with the others on the window.
+function coverGroupCard(d) {
+  if (store.backend?.mode !== 'live') return null;
+  const coverOf = (dev) => deviceEntities(dev.id).find((e) => e.entity_id.startsWith('cover.'))?.entity_id;
+  if (d.group) {
+    const members = store.get(d.id.slice(2))?.attributes?.entity_id || [];
+    const devs = members.map((id) => store.devices.get(store.entities.get(id)?.device_id)).filter(Boolean);
+    const undo = h('button', { class: 'btn small danger', type: 'button' }, icon('trash', 14), 'Grubu çöz');
+    undo.addEventListener('click', async () => {
+      if (!confirm('Grup çözülsün mü? Perdeler ayrı ayrı cihaz olarak kalır.')) return;
+      undo.disabled = true;
+      try { await removeCoverGroup(d); toast('Grup çözüldü'); location.hash = '#/devices'; } catch (e) { toast(`Çözülemedi: ${e.message}`, 'error'); undo.disabled = false; }
+    });
+    return card({ title: 'Bu gruptaki perdeler', iconName: 'curtain' },
+      h('p', { class: 'muted small' }, 'Grup tek cihaz gibi çalışır: Aç, Kapat, Durdur ve yüzde perdelerin hepsine birden gider. Bir perde tepki vermiyorsa ya da yanlış yerde duruyorsa kendi sayfasından ayarlayın ve sorun giderin.'),
+      h('div', { class: 'list' }, devs.map(deviceRow)),
+      h('div', { class: 'btn-row' }, undo));
+  }
+  const mine = coverOf(d);
+  if (!mine) return null;
+  const g = groupOf(mine);
+  if (g) {
+    return card({ title: 'Pencere grubu', iconName: 'curtain' },
+      h('p', { class: 'muted small' }, `Bu perde "${deviceName(g)}" grubunda. Ana sayfada grup tek kutu olarak görünür; bu sayfa perdenin kendi ayarları ve sorun gidermesi içindir.`),
+      h('a', { class: 'btn small', href: `#/devices/${encodeURIComponent(g.id)}` }, icon('curtain', 14), 'Gruba git'));
+  }
+  const others = userDevices().filter((x) => x.id !== d.id && coverOf(x) && !groupOf(coverOf(x)));
+  if (!others.length) return null;
+  const boxes = others.map((x) => ({ x, box: h('input', { type: 'checkbox', checked: !!d.area_id && x.area_id === d.area_id }) }));
+  const name = h('input', { class: 'input', value: `${areaName(d.area_id) || 'Pencere'} perdeleri`, 'aria-label': 'Grubun adı' });
+  const make = h('button', { class: 'btn small primary', type: 'button' }, icon('curtain', 14), 'Tek cihaz olarak bağla');
+  make.addEventListener('click', async () => {
+    const picked = boxes.filter((b) => b.box.checked).map((b) => coverOf(b.x));
+    if (!picked.length) { toast('Bağlanacak en az bir perde daha seçin', 'error'); return; }
+    if (!name.value.trim()) { toast('Gruba bir ad verin', 'error'); return; }
+    make.disabled = true;
+    try {
+      const entity = await createCoverGroup(name.value.trim(), [mine, ...picked], d.area_id || null);
+      toast('Perdeler tek cihaz olarak bağlandı');
+      location.hash = `#/devices/${encodeURIComponent(`v:${entity}`)}`;
+    } catch (e) { toast(`Bağlanamadı: ${e.message}`, 'error'); make.disabled = false; }
+  });
+  return card({ title: 'Aynı penceredeki perdelerle bağla', iconName: 'curtain' },
+    h('p', { class: 'muted small' }, 'İki kanatlı pencerede perdeleri tek cihaz yapın: Ana sayfada tek kutu olur, Aç, Kapat ve yüzde ikisine birden gider. Perdeler yine ayrı cihaz olarak da kalır; ayarları ve sorun gidermesi kendi sayfalarında.'),
+    h('div', { class: 'group-pick' }, boxes.map(({ x, box }) => h('label', { class: 'check-row' }, box, h('span', null, deviceName(x), h('small', { class: 'muted' }, ` ${areaName(x.area_id) || 'Odasız'}`))))),
+    h('label', { class: 'field' }, h('span', null, 'Grubun adı'), name),
+    h('div', { class: 'btn-row' }, make));
+}
+
 function renderDetail(root, cleanup, deviceId) {
   const local = [];
   cleanup.push(() => local.forEach((fn) => fn()));
@@ -375,14 +426,15 @@ function renderDetail(root, cleanup, deviceId) {
       }));
     }));
     const own = deviceSettings(d, local);
-    const rfBox = d.virtual ? rfCoverSettings(d, local) : null;
+    const rfBox = d.virtual && !d.group ? rfCoverSettings(d, local) : null;
+    const groupBox = coverGroupCard(d);
     root.replaceChildren(
       backLink('#/devices', 'Cihazlar'),
       h('header', { class: 'detail-head' },
         h('span', { class: 'detail-icon' }, icon(kindIcon(d), 26)),
         h('div', null, h('h2', null, deviceName(d)), h('p', { class: 'muted' }, productLine(p, d, true)))),
       h('div', { class: 'detail-grid' },
-        h('div', { class: 'detail-main' }, deviceCardFor(d, local), own ? card({ title: 'Cihaz ayarları', iconName: 'gear' }, own) : null, rfBox),
+        h('div', { class: 'detail-main' }, deviceCardFor(d, local), own ? card({ title: 'Cihaz ayarları', iconName: 'gear' }, own) : null, groupBox, rfBox),
         h('div', { class: 'detail-side' },
           connectionCard(d, local),
           card({ title: 'Ayarlar', iconName: 'gear' },
@@ -395,7 +447,7 @@ function renderDetail(root, cleanup, deviceId) {
             p.troubleshooting?.length ? h('a', { class: 'link', href: `#/devices/add/${p.id}` }, 'Sorunlar ve çözümleri', icon('right', 14)) : null,
             h('p', { class: 'muted small' }, p.protocol, h('span', { class: 'dev-only' }, ` · ${PAIRING_LABEL[p.pairing]}${d.sw_version ? ' · yazılım ' + d.sw_version : ''}`))) : null,
           card({ title: 'Varlıklar', iconName: 'devices', className: 'dev-only' }, entityRows),
-          card({ title: 'Kaldır', iconName: 'trash', className: 'danger-zone' },
+          d.group ? null : card({ title: 'Kaldır', iconName: 'trash', className: 'danger-zone' },
             h('p', { class: 'muted small' }, 'Cihazın merkezle bağlantısını keser ve uygulamadan siler.'), remove))),
     );
   };

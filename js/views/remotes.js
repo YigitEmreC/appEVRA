@@ -9,7 +9,7 @@ import {
   remotes, loadRemotes, onRemotes, saveRemote, deleteRemote, builtinAvailable, builtinModule, remoteName,
   missingBuiltins, restoreBuiltins,
 } from '../remote-list.js';
-import { coverKeys, createCover, updateCover, removeCover } from '../rf-cover.js';
+import { coverKeys, createCover, updateCover, removeCover, setCount } from '../rf-cover.js';
 import { renderRemoteNew } from './remote-new.js';
 import { renderRemoteKeys } from './remote-keys.js';
 
@@ -253,7 +253,12 @@ export function coverBox(r, modules) {
   // A software limit: Evra stops it at the ends too, for a motor that runs too far (rf-cover.js soft).
   const soft = h('input', { type: 'checkbox', checked: !!r.cover?.soft });
   const softField = h('label', { class: 'check-row' }, soft, h('span', null, h('strong', null, 'Uçlarda da Evra durdursun'),
-    h('small', { class: 'muted' }, " Perde fazla gidiyorsa (ör. aynı raydaki diğer perdeyi itiyorsa) açın ve süreyi, perdenin durmasını istediğiniz noktaya kadar ölçün. Açıkken tam açma ve kapamada da süre dolunca Durdur gider; konum uçlarda kendiliğinden düzelmez, arada bir Kapat'a basıp bitmesini bekleyin.")));
+    h('small', { class: 'muted' }, " Perde fazla gidiyorsa (ör. aynı raydaki diğer perdeyi itiyorsa) açın ve süreyi, perdenin durmasını istediğiniz noktaya kadar ölçün. Açıkken tam açma ve kapamada da süre dolunca Durdur gider; perde zaten uçtayken Aç/Kapat bir şey yapmaz. Yüzde kayarsa \"Konumu düzelt\"i kullanın. Asıl çözüm motorun uç noktalarını Şımart uygulamasından ayarlamaktır.")));
+  // Some motors take a second press as a new command (rf-cover.js single): every key once then.
+  const single = h('input', { type: 'checkbox', checked: !!r.cover?.single });
+  const singleField = h('label', { class: 'check-row' }, single, h('span', null, h('strong', null, 'Her tuşu bir kez gönder'),
+    h('small', { class: 'muted' }, " Evra normalde her tuşu iki kez gönderir (motor tek basışı kaçırmasın diye). Perde ikinci basışta duruyorsa ya da dururken Durdur'a basınca kendiliğinden hareket ediyorsa açın. Aşağıdaki sinyal testi bunu sizin için bulur.")));
+  const test = signalTest(m, openKey, () => keyOf('stop'), (yes) => { single.checked = yes; });
   // The motor runs the other way round (its Aç closes it): Aç and Kapat swap.
   const reverse = h('input', { type: 'checkbox', checked: !!r.cover?.reverse });
   const reverseField = h('label', { class: 'check-row' }, reverse, h('span', null, h('strong', null, 'Yönü ters çevir'),
@@ -264,7 +269,7 @@ export function coverBox(r, modules) {
     save.addEventListener('click', () => run(save, async () => {
       const v = seconds();
       if (v === null) return;
-      await saveRemote({ ...r, cover: await updateCover(r, v, soft.checked, reverse.checked) });
+      await saveRemote({ ...r, cover: await updateCover(r, v, soft.checked, reverse.checked, single.checked) });
       // Measuring left it fully open, behind Evra's back: an Aç (it's at its limit already) sets the count to 100.
       if (didMeasure) { didMeasure = false; store.call('cover', 'open_cover', linked.entity).catch(() => {}); }
       toast('Perde ayarları kaydedildi');
@@ -276,8 +281,17 @@ export function coverBox(r, modules) {
       await saveRemote({ ...r, cover: null });
       toast('Perde kaldırıldı');
     }));
+    // The count is off (moved by hand, a missed signal): say where it really is, nothing moves.
+    const fix = (p, label) => {
+      const b = h('button', { class: 'btn small', type: 'button' }, label);
+      b.addEventListener('click', () => run(b, async () => { await setCount(linked.helper, p); toast(`Evra artık perdeyi %${p} biliyor`); }));
+      return b;
+    };
+    const fixRow = h('div', { class: 'field' }, h('span', null, 'Konumu düzelt'),
+      h('p', { class: 'muted small' }, "Evra'daki yüzde perdenin gerçek yerini göstermiyorsa: perdeyi kendi kumandasıyla bir uca götürün, sonra buradan söyleyin. Perde hareket etmez."),
+      h('div', { class: 'btn-row' }, fix(0, 'Perde şu an tam kapalı'), fix(100, 'Perde şu an tam açık')));
     box.append(h('p', { class: 'muted small' }, `Bu kumanda Cihazlar'da "${store.get(linked.entity)?.attributes?.friendly_name || remoteName(r)}" perdesi olarak görünür: Aç, Durdur, Kapat ve yüzde ayarı. Konum süreden hesaplanır; perdeyi elle ya da kendi kumandasıyla oynatırsanız bir sonraki tam açılış ya da kapanışta düzelir.`),
-      timeField, how, reverseField, softField, h('div', { class: 'btn-row' }, save, h('span', { class: 'sep' }), drop));
+      timeField, how, reverseField, softField, singleField, test, fixRow, h('div', { class: 'btn-row' }, save, h('span', { class: 'sep' }), drop));
     return box;
   }
   const deviceArea = store.devices.get(r.module)?.area_id || '';
@@ -288,16 +302,68 @@ export function coverBox(r, modules) {
   make.addEventListener('click', () => run(make, async () => {
     const v = seconds();
     if (v === null) return;
-    const cover = await createCover(r, { name: remoteName(r), travel: v, areaId: room.value || null, soft: soft.checked, reverse: reverse.checked });
+    const cover = await createCover(r, { name: remoteName(r), travel: v, areaId: room.value || null, soft: soft.checked, reverse: reverse.checked, single: single.checked });
     await saveRemote({ ...r, cover });
     toast("Perde oluşturuldu ve kapanıyor; Cihazlar'da görünüyor");
   }));
   box.append(
     h('p', { class: 'muted small' }, "Perde motorunun kumandasıysa: Cihazlar'da ve odasında gerçek bir perde gibi görünür (Aç, Durdur, Kapat ve yüzde ayarı); sahnelerde, otomasyonlarda ve EvrAI'de kullanılır. Konum, tam açılma süresinden hesaplanır."),
     keys ? null : h('p', { class: 'hint warn' }, icon('alert', 16), 'Önce "Tuşları öğret ve düzelt"ten Aç, Kapat ve Durdur tuşlarını öğretin.'),
-    timeField, how, reverseField, softField,
+    timeField, how, reverseField, softField, singleField, test,
     h('label', { class: 'field' }, h('span', null, 'Oda'), room),
     h('div', { class: 'btn-row' }, make));
+  return box;
+}
+
+// Two questions that tell how the motor takes a repeated press (rf-cover.js single):
+// a second Aç while opening, and a Durdur while it stands. onResult(true) = send every key once.
+function signalTest(m, openKey, stopKey, onResult) {
+  const say = h('p', { class: 'muted small', role: 'status' });
+  const acts = h('div', { class: 'btn-row' });
+  const box = h('details', { class: 'rf-test' }, h('summary', null, 'Sinyal testi (perde bazen hiç, bazen tek, bazen ikisi birden çalışıyorsa)'), say, acts);
+  const btn = (label, fn, cls = 'btn small') => {
+    const b = h('button', { class: cls, type: 'button' }, label);
+    b.addEventListener('click', fn);
+    return b;
+  };
+  const fire = async (key, times, gap) => {
+    for (let i = 0; i < times; i++) {
+      if (i) await new Promise((r) => setTimeout(r, gap));
+      await sendCode(m, buttonCode(key));
+    }
+  };
+  let toggles = false;
+  const step = (text, ...buttons) => { say.textContent = text; acts.replaceChildren(...buttons); };
+  const result = (once) => {
+    onResult(once);
+    step(once
+      ? 'Bu motor ikinci basışı yeni bir komut sayıyor; "Her tuşu bir kez gönder" işaretlendi. Şimdi "Ayarları kaydet"e basın. Perde yine de bazen tepki vermiyorsa IR + RF modülünü perdeye yaklaştırın ve Aç, Kapat, Durdur tuşlarını yeniden öğretin.'
+      : 'Bu motor çift basışta sorun çıkarmıyor; her tuş iki kez gitmeye devam etsin. Perde yine de bazen tepki vermiyorsa sinyal zayıftır: IR + RF modülünü perdeye yaklaştırın (araya kalın duvar girmesin) ve tuşları yeniden öğretin.',
+      btn('Testi yeniden yap', start));
+  };
+  const second = () => step("2. Şimdi Durdur gidecek, 3 saniye sonra bir kez daha. Perdeyi izleyin.",
+    btn('Durdur\'u gönder', async () => {
+      if (!m || !stopKey()) { toast('Durdur tuşu öğretilmemiş', 'error'); return; }
+      acts.replaceChildren();
+      try { await fire(stopKey(), 2, 3000); } catch { return; }
+      step('İkinci Durdur\'dan sonra perde ne yaptı?',
+        btn('Durduğu yerde kaldı', () => result(toggles)),
+        btn('Yeniden hareket etti', () => result(true)));
+    }, 'btn small primary'));
+  function start() {
+    toggles = false;
+    step("1. Perde kapalı ya da yarı açıkken başlayın. Evra Aç tuşunu 0,4 saniye arayla iki kez gönderecek; perdeyi izleyin.",
+      btn('Aç\'ı iki kez gönder', async () => {
+        if (!m || !openKey()) { toast('Aç tuşu öğretilmemiş', 'error'); return; }
+        acts.replaceChildren();
+        try { await fire(openKey(), 2, 400); } catch { return; }
+        step('Perde ne yaptı?',
+          btn('Açılmaya devam ediyor', () => second()),
+          btn('Başladı ama hemen durdu', () => { toggles = true; second(); }),
+          btn('Hiç kıpırdamadı', () => step('Sinyal motora ulaşmıyor. IR + RF modülünü perdeye yaklaştırın (araya kalın duvar girmesin), motorun elektriğini kontrol edin, Aç tuşunu kumandayı modüle 10–30 cm yaklaştırıp yeniden öğretin; sonra testi yeniden yapın.', btn('Testi yeniden yap', start))));
+      }, 'btn small primary'));
+  }
+  start();
   return box;
 }
 

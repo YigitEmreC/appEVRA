@@ -34,10 +34,12 @@ export function coverKeys(r) {
 // one signal at a time, so two curtains told to move together (an automation, a scene) lost
 // the second one's signal (field note: only the left curtain opened).
 // Every key goes twice, 0.4 s apart: these motors miss a single press now and then (their own
-// remote too), and a second open, close or stop does no harm.
+// remote too). Some motors take the second press as a new one, though: a second Aç while opening
+// stops it, a Durdur while standing goes to a saved spot. For those, "single" sends every key once
+// (the curtain settings' signal test finds out which kind it is).
 const call = (key, times) => ({ action: `script.${SEND}`, data: { blaster: '{{ blaster }}', key: `{{ ${key} }}`, times } });
 const press = (key) => call(key, 1);
-const send = (key) => [call(key, 2)];
+const send = (key) => [call(key, '{{ 1 if single | default(false) else 2 }}')];
 export const SEND_CONFIG = {
   alias: 'Evra RF gönder',
   description: 'Evra: RF/IR modülüne tuşları sırayla gönderir (aynı anda iki sinyal karışmasın). Evra her kurulumda yeniden yazar.',
@@ -45,7 +47,9 @@ export const SEND_CONFIG = {
   max: 50,
   sequence: [
     { repeat: { count: '{{ times | int(1) }}', sequence: [
-      { action: 'remote.send_command', target: { entity_id: '{{ blaster }}' }, data: '{{ key }}' },
+      // A module that doesn't answer once (Wi-Fi hiccup) must not end the curtain's script half way:
+      // it would stay "opening" for ever and its stop would never go.
+      { action: 'remote.send_command', target: { entity_id: '{{ blaster }}' }, data: '{{ key }}', continue_on_error: true },
       { delay: { milliseconds: 400 } },
     ] } },
   ],
@@ -61,7 +65,8 @@ const mine = { condition: 'template', value_template: "{% set s = states(helper)
 // Stop: twice as above, and once more 1.2 s later. Field note: a motor sometimes took the two quick
 // presses as one and kept going, until a later press. The late one goes only if no newer move took
 // over meanwhile (it would stop that one), so the count must be written before (mine stays true).
-const stopNow = [...send('stop_key'), { delay: { milliseconds: 1200 } }, { if: [mine], then: [press('stop_key')] }];
+const stopNow = [...send('stop_key'), { delay: { milliseconds: 1200 } },
+  { if: [{ condition: 'template', value_template: '{{ not (single | default(false)) }}' }, mine], then: [press('stop_key')] }];
 
 // Variables: to (0–100 or 'stop'), helper, travel (s), blaster, open_key, close_key, stop_key,
 // soft: stop at the ends too (a software limit, for a motor whose own limit is wrong, e.g. it runs
@@ -87,12 +92,14 @@ export const SCRIPT_CONFIG = {
       then: [write('cur', 'cur', 0, 'cur'), ...stopNow, { stop: 'stopped' }] },
     { variables: { goal: '{{ [0, [100, to | int(0)] | min] | max }}' } },
     // At an end already: send it anyway, the motor stops at its limit and the count is right again.
-    { variables: { dir: '{% if goal > cur %}1{% elif goal < cur %}-1{% elif goal == 100 %}1{% elif goal == 0 %}-1{% else %}0{% endif %}' } },
+    // Not with soft: Evra stops it there itself, so each press crept a second further (field note:
+    // Kapat on a closed curtain pushed it further left every time, and the count never saw it).
+    { variables: { dir: '{% set hard = not (soft | default(false)) %}{% if goal > cur %}1{% elif goal < cur %}-1{% elif goal == 100 and hard %}1{% elif goal == 0 and hard %}-1{% else %}0{% endif %}' } },
     { condition: 'template', value_template: '{{ dir != 0 }}' },
     { variables: { dur_ms: '{{ ((goal - cur) | abs / 100 * (travel | float(20)) * 1000 + (1000 if goal in [0, 100] and not (soft | default(false)) else 0)) | int }}' } },
     write('cur', 'cur', 'dir', 'goal'),
     ...send('open_key if dir == 1 else close_key'),
-    { variables: { go_ms: `{{ ${NOW} - ${2 * SEND_MS} }}` } },
+    { variables: { go_ms: `{{ ${NOW} - (1 if single | default(false) else 2) * ${SEND_MS} }}` } },
     // Every second the shown position follows the curtain, so the app moves with it.
     { repeat: {
       while: [{ condition: 'template', value_template: `{{ ${NOW} - go_ms < dur_ms - 1000 }}` }],
@@ -113,11 +120,11 @@ export const SCRIPT_CONFIG = {
 
 /** The template cover's fields (Home Assistant's template helper form, cover step). */
 // reverse: the motor runs the other way (its Aç key closes), so Aç and Kapat swap.
-export function coverFields(helper, travel, keys, soft = false, reverse = false) {
+export function coverFields(helper, travel, keys, soft = false, reverse = false, single = false) {
   if (reverse) keys = { ...keys, open: keys.close, close: keys.open };
   const read = `{% set s = states('${helper}') %}{% set m = (s[5:] | from_json) if s.startswith('evra {') else ${EMPTY} %}`;
   const run = (to) => [{ action: 'script.turn_on', target: { entity_id: `script.${SCRIPT}` }, data: { variables: {
-    to, helper, travel, soft: !!soft, blaster: keys.open.target.entity_id, open_key: keys.open.data, close_key: keys.close.data, stop_key: keys.stop.data,
+    to, helper, travel, soft: !!soft, single: !!single, blaster: keys.open.target.entity_id, open_key: keys.open.data, close_key: keys.close.data, stop_key: keys.stop.data,
   } } }];
   return {
     device_class: 'curtain',
@@ -130,7 +137,7 @@ export function coverFields(helper, travel, keys, soft = false, reverse = false)
   };
 }
 
-async function waitFor(test, ms = 15000) {
+export async function waitFor(test, ms = 15000) {
   for (const until = Date.now() + ms; Date.now() < until; await new Promise((r) => setTimeout(r, 500))) {
     const v = test();
     if (v) return v;
@@ -142,7 +149,7 @@ async function waitFor(test, ms = 15000) {
  * Makes the curtain for remote r: { name, travel (s), areaId }. Returns r.cover to save:
  * { entity, entry, helper, travel }. Closes the curtain at the end so the count starts right.
  */
-export async function createCover(r, { name, travel, areaId, soft = false, reverse = false }) {
+export async function createCover(r, { name, travel, areaId, soft = false, reverse = false, single = false }) {
   const keys = coverKeys(r);
   if (!keys) throw new Error('Önce Aç, Kapat ve Durdur tuşlarını öğretin');
   const b = store.backend;
@@ -155,7 +162,7 @@ export async function createCover(r, { name, travel, areaId, soft = false, rever
     if (!(flow.menu_options || []).includes('cover')) { b.flowAbort(flow.flow_id); throw new Error('Home Assistant güncellenmeli (2025.8 ya da sonrası)'); }
     flow = await b.flowSubmit(flow.flow_id, { next_step_id: 'cover' });
   }
-  const done = await b.flowSubmit(flow.flow_id, { name, ...coverFields(helper, travel, keys, soft, reverse) });
+  const done = await b.flowSubmit(flow.flow_id, { name, ...coverFields(helper, travel, keys, soft, reverse, single) });
   if (done.type !== 'create_entry') {
     b.flowAbort(flow.flow_id);
     await b.deleteHelper('input_text', item.id).catch(() => {});
@@ -167,11 +174,11 @@ export async function createCover(r, { name, travel, areaId, soft = false, rever
   if (areaId) await b.updateEntity(entity, { area_id: areaId }).catch(() => {});
   await waitFor(() => store.get(helper));
   await store.call('cover', 'close_cover', entity);
-  return { entity, entry, helper, travel, soft, reverse };
+  return { entity, entry, helper, travel, soft, reverse, single };
 }
 
-/** New settings (travel time, soft, reverse) or newly taught keys: rewrites the cover's actions. */
-export async function updateCover(r, travel, soft = false, reverse = false) {
+/** New settings (travel time, soft, reverse, single) or newly taught keys: rewrites the cover's actions. */
+export async function updateCover(r, travel, soft = false, reverse = false, single = false) {
   const keys = coverKeys(r);
   if (!keys) throw new Error('Aç, Kapat ve Durdur tuşları öğretilmiş olmalı');
   const b = store.backend;
@@ -180,7 +187,7 @@ export async function updateCover(r, travel, soft = false, reverse = false) {
   const flow = await b.optionsFlowStart(r.cover.entry);
   // The options form has fewer fields than the first setup (no device_class): Home Assistant
   // answers 400 "extra keys not allowed" to any other, so send only what the form asks for.
-  const fields = coverFields(r.cover.helper, travel, keys, soft, reverse);
+  const fields = coverFields(r.cover.helper, travel, keys, soft, reverse, single);
   const names = new Set((flow.data_schema || []).map((f) => f.name));
   const data = names.size ? Object.fromEntries(Object.entries(fields).filter(([k]) => names.has(k))) : fields;
   let done;
@@ -192,10 +199,15 @@ export async function updateCover(r, travel, soft = false, reverse = false) {
     const s = store.get(r.cover.helper)?.state || '';
     let p = 0;
     try { p = Number(JSON.parse(s.slice(5)).p) || 0; } catch { /* no count yet: 0 */ }
-    const q = Math.round(100 - Math.min(100, Math.max(0, p)));
-    await store.call('input_text', 'set_value', r.cover.helper, { value: `evra ${JSON.stringify({ p: q, s: q, d: 0, t: 0, g: q })}` });
+    await setCount(r.cover.helper, 100 - Math.min(100, Math.max(0, p)));
   }
-  return { ...r.cover, travel, soft, reverse };
+  return { ...r.cover, travel, soft, reverse, single };
+}
+
+/** Tells Evra where the curtain really is (0 closed, 100 open), without moving it. */
+export function setCount(helper, p) {
+  const q = Math.round(p);
+  return store.call('input_text', 'set_value', helper, { value: `evra ${JSON.stringify({ p: q, s: q, d: 0, t: 0, g: q })}` });
 }
 
 /** Removes the curtain from Home Assistant (the remote and its keys stay). */
