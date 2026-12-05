@@ -76,10 +76,11 @@ export function renderAutomations(root, cleanup, ctx) {
     const desc = h('p', { class: 'auto-desc' });
     const meta = h('p', { class: 'auto-meta' });
     const sw = toggle('Otomasyon açık ya da kapalı', (on) => store.call('automation', on ? 'turn_on' : 'turn_off', entityId));
-    const run = h('button', { class: 'btn ghost', type: 'button' }, icon('play', 14), 'Şimdi çalıştır');
+    const swText = h('span', { class: 'auto-switch-text', 'aria-hidden': 'true' });
+    const run = h('button', { class: 'btn ghost', type: 'button', title: 'Saate ve koşullara bakmadan hemen çalıştırır' }, icon('play', 14), 'Şimdi dene');
     run.addEventListener('click', async () => {
       const s = store.get(entityId);
-      if (!confirm(`"${s?.attributes?.friendly_name}" şimdi çalıştırılsın mı? Otomasyonun yaptığı her şeyi yapar, kumanda kodlarını göndermek dahil.`)) return;
+      if (!confirm(`"${s?.attributes?.friendly_name}" şimdi denensin mi? Saate ve koşullara bakmadan hemen çalışır ve yaptığı her şeyi yapar, kumanda kodlarını göndermek dahil.`)) return;
       try { await store.call('automation', 'trigger', entityId, { skip_condition: true }); toast('Otomasyon çalıştırıldı'); } catch { /* toast shown */ }
     });
     const configId = s0?.attributes?.id;
@@ -93,7 +94,7 @@ export function renderAutomations(root, cleanup, ctx) {
     const el = h('article', { class: 'auto-item' },
       h('div', { class: 'auto-top' },
         h('span', { class: 'auto-icon' }, icon(iconFor(s0?.attributes?.friendly_name || entityId), 20)),
-        h('div', { class: 'auto-titles' }, name, meta), sw),
+        h('div', { class: 'auto-titles' }, name, meta), h('div', { class: 'auto-switch' }, sw, swText)),
       desc,
       h('div', { class: 'auto-actions' }, run, edit, h('span', { class: 'sep' }), del));
 
@@ -104,7 +105,10 @@ export function renderAutomations(root, cleanup, ctx) {
       sw.set(s.state === 'on', !isAvailable(s));
       el.classList.toggle('off', s.state !== 'on');
       el.classList.toggle('running', !!s.attributes.current);
-      meta.textContent = `${s.attributes.current ? 'Şu an çalışıyor' : s.state === 'on' ? 'Açık' : 'Kapalı'} · son çalışma ${relTime(s.attributes.last_triggered)}`;
+      swText.textContent = s.state === 'on' ? 'Açık' : 'Kapalı';
+      meta.textContent = s.attributes.current ? 'Şu an çalışıyor'
+        : s.state === 'on' ? `Zamanı gelince kendiliğinden çalışır · son çalışma: ${relTime(s.attributes.last_triggered)}`
+          : 'Kapalı: kendiliğinden çalışmaz (silinmedi)';
     };
     cleanup.push(store.watch(entityId, tick));
     const t = setInterval(tick, 30000);
@@ -131,7 +135,7 @@ export function renderAutomations(root, cleanup, ctx) {
   let tab = ctx.query.get('tab') === 'ideas' ? 'ideas' : 'mine';
   const tabs = h('div', { class: 'segmented', role: 'tablist' });
   const mine = h('div', { class: 'auto-mine' },
-    h('p', { class: 'muted intro' }, 'Otomasyonlar merkezde çalışır; uygulama kapalıyken de çalışmaya devam eder.'), list);
+    h('p', { class: 'muted intro' }, 'Anahtar açıkken otomasyon zamanı gelince kendiliğinden çalışır; kapatırsanız durur ama silinmez. Hepsi merkezde çalışır, uygulama kapalıyken de.'), list);
   const ideas = h('div', { class: 'ideas' });
   const drawTabs = () => {
     const ready = safeIdeas().filter((i) => i.ready).length;
@@ -242,6 +246,9 @@ function ideaCard({ idea, ready, missing, uses, hints = {}, optionalMissing }) {
       h('div', { class: 'idea-titles' }, h('h4', null, idea.title), h('span', { class: 'idea-cat' }, CATEGORY_LABEL[idea.category] || idea.category)),
       ready ? null : h('span', { class: 'idea-lock', title: 'Başka cihaz gerekiyor' }, icon('lock', 14))),
     h('p', { class: 'idea-text' }, idea.text),
+    idea.pro || idea.con ? h('ul', { class: 'idea-notes' },
+      idea.pro ? h('li', { class: 'pro' }, h('span', { class: 'idea-note-mark', 'aria-hidden': 'true' }, '+'), h('span', { class: 'sr-only' }, 'Artısı: '), idea.pro) : null,
+      idea.con ? h('li', { class: 'con' }, h('span', { class: 'idea-note-mark', 'aria-hidden': 'true' }, '−'), h('span', { class: 'sr-only' }, 'Eksisi: '), idea.con) : null) : null,
     h('div', { class: 'idea-chips' },
       used.map((u) => capChip(u.cap, u.device, false, false, null, u.name)),
       missing.map((c) => capChip(c, null, true, false, hints[c])),

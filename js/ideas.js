@@ -196,6 +196,8 @@ const sun = (event, offsetMin = 0) => ({ trigger: 'sun', event, ...(offsetMin ? 
 const is = (entity, state) => ({ condition: 'state', entity_id: entity, state });
 const between = (after, before, weekday) => ({ condition: 'time', after: `${after}:00`, before: `${before}:00`, ...(weekday ? { weekday } : {}) });
 const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri'];
+const WEEKEND = ['sat', 'sun'];
+const onDays = (days) => ({ condition: 'time', weekday: days });
 const dark = () => is('sun.sun', 'below_horizon');
 const inRoom = (x) => ` (${x.room})`;
 
@@ -527,8 +529,14 @@ export const IDEAS = [
   {
     id: 'blinds-morning', category: 'Lighting', icon: 'blind', needs: ['cover'],
     title: 'Sabah perdeler açılsın',
-    text: 'Hafta içi 07:30\'da perdeler gün ışığını içeri almak için açılır.',
-    build: (x) => ({ alias: 'Sabah perdeleri aç', mode: 'single', triggers: [at('07:30')], conditions: [between('06:00', '10:00', WEEKDAYS)], actions: x.all('cover').map((c) => act(c, 'open_cover')) }),
+    text: 'Hafta içi 07:30\'da, hafta sonu 09:00\'da perdeler gün ışığını içeri almak için açılır.',
+    // Weekends too, later (field note: "on, but didn't open" on a Saturday, when it was weekdays only).
+    build: (x) => ({ alias: 'Sabah perdeleri aç', mode: 'single', triggers: [{ ...at('07:30'), id: 'weekday' }, { ...at('09:00'), id: 'weekend' }],
+      conditions: [{ condition: 'or', conditions: [
+        { condition: 'and', conditions: [{ condition: 'trigger', id: 'weekday' }, onDays(WEEKDAYS)] },
+        { condition: 'and', conditions: [{ condition: 'trigger', id: 'weekend' }, onDays(WEEKEND)] },
+      ] }],
+      actions: x.all('cover').map((c) => act(c, 'open_cover')) }),
   },
 
   // ---- two curtains of one window (often on one rail): together, so they meet in the middle
@@ -556,13 +564,21 @@ export const IDEAS = [
   {
     id: 'curtains-wake', category: 'Lighting', icon: 'curtain', needs: ['coverPair'],
     title: 'Sabah perdeler birlikte, yavaş yavaş açılsın',
-    text: 'Hafta içi 07:20\'de iki perde birlikte %30 açılır, 07:30\'da tamamen. Gün ışığı yavaşça girer, perdeler aynı anda hareket eder.',
-    build: (x) => ({ alias: `Sabah perdeler birlikte${inRoom(x)}`, mode: 'single',
-      triggers: [{ ...at('07:20'), id: 'half' }, { ...at('07:30'), id: 'full' }], conditions: [between('07:00', '08:00', WEEKDAYS)],
-      actions: [{ choose: [
-        { conditions: [{ condition: 'trigger', id: 'half' }], sequence: x.coverPair.map((c) => act(c, 'set_cover_position', { position: 30 })) },
-        { conditions: [{ condition: 'trigger', id: 'full' }], sequence: x.coverPair.map((c) => act(c, 'open_cover')) },
-      ], default: x.coverPair.map((c) => act(c, 'open_cover')) }] }), // run by hand ("Şimdi çalıştır"): no trigger id
+    text: 'Hafta içi 07:20\'de iki perde birlikte %30 açılır, 07:30\'da tamamen; hafta sonu aynısı 08:50 ve 09:00\'da. Gün ışığı yavaşça girer, perdeler aynı anda hareket eder.',
+    build: (x) => {
+      const half = x.coverPair.map((c) => act(c, 'set_cover_position', { position: 30 }));
+      const full = x.coverPair.map((c) => act(c, 'open_cover'));
+      const branch = (id, days) => [{ condition: 'trigger', id }, onDays(days)];
+      return { alias: `Sabah perdeler birlikte${inRoom(x)}`, mode: 'single',
+        triggers: [{ ...at('07:20'), id: 'half' }, { ...at('07:30'), id: 'full' }, { ...at('08:50'), id: 'half_weekend' }, { ...at('09:00'), id: 'full_weekend' }],
+        conditions: [],
+        actions: [{ choose: [
+          { conditions: branch('half', WEEKDAYS), sequence: half },
+          { conditions: branch('full', WEEKDAYS), sequence: full },
+          { conditions: branch('half_weekend', WEEKEND), sequence: half },
+          { conditions: branch('full_weekend', WEEKEND), sequence: full },
+        ], default: [] }] };
+    },
   },
   {
     id: 'curtains-noon', category: 'Comfort', icon: 'curtain', needs: ['coverPair'],
@@ -665,6 +681,72 @@ export const IDEAS = [
     build: (x) => ({ alias: 'Sabah sulaması', mode: 'single', triggers: [at('07:00')], conditions: [], actions: [act(x.irrigation, 'open_valve'), wait(900), act(x.irrigation, 'close_valve')] }),
   },
 ];
+
+// A pro and a con for every idea (shown on its card): what it's good for, and what to know first.
+const NOTES = {
+  'welcome-light': ["Karanlıkta duvarda anahtar aramazsınız.", "Sensör sizi görmezse (ör. kanepede hareketsizken) yanmaz; gündüz çalışmaz."],
+  'empty-room-off': ["Açık unutulan ışığı söndürür, elektrik tasarrufu sağlar.", "Hareketsiz oturanı (kitap okuyan, uyuyan) karanlıkta bırakabilir; süreyi uzatın ya da varlık sensörü kullanın."],
+  'night-path': ["Gece kimseyi uyandırmadan yolu aydınlatır.", "Evcil hayvan da yakabilir."],
+  'sunset-lights': ["Eve karanlığa girmezsiniz, ev dolu görünür.", "Evde kimse yokken de yanar, elektrik harcar."],
+  'wake-up-light': ["Alarmdan önce ışıkla yumuşak uyanırsınız.", "Yalnızca hafta içi; izinde ve tatilde de yanar."],
+  'bedtime-lights': ["Gece açık unutulan ışığı kapatır.", "Geç yatan birinin ışığı da söner; saati kendinize göre değiştirin."],
+  'window-heater-off': ["Pencere açıkken boşa ısıtmayı önler.", "Pencere kapanınca ısıtıcı kendiliğinden yeniden açılmaz."],
+  'cold-heater-on': ["Oda hiç üşütmez.", "Evde kimse yokken de çalışabilir, enerji harcar."],
+  'warm-heater-off': ["Aşırı ısınmayı ve israfı önler.", "Sıcak sevenlere 23° az gelebilir; sınırı değiştirin."],
+  'morning-warmup': ["Kalktığınızda oda sıcaktır.", "Yalnızca hafta içi; izinde de boşuna ısıtır."],
+  'heater-bedtime': ["Isıtıcının bütün gece çalışmasını önler.", "Soğuk gecelerde sabah oda soğuk olabilir."],
+  'dry-air': ["Kuru havanın boğaza ve cilde etkisini fark edersiniz.", "Yalnızca hatırlatır; kışın sık bildirim gelebilir."],
+  'window-reminder': ["Unutulan pencere ısıyı ve güvenliği riske atmaz.", "Bilerek açık bıraktığınızda da bildirim gelir."],
+  'rain-window': ["İçerisi ıslanmadan haber alırsınız.", "Hava durumuna dayanır; ani yerel sağanağı kaçırabilir."],
+  'co2-air': ["Uyku ve odaklanma için havayı temiz tutar.", "Kışın havalandırma ısı kaybettirir; kısa havalandırın."],
+  'co2-fresh': ["Pencereyi gereğinden uzun açık bırakmazsınız, ısı kaçmaz.", "Yalnızca hatırlatır, pencereyi kendisi kapatmaz."],
+  'trv-window': ["Isı kaybını en çok önleyen otomasyonlardan biri.", "Kısa havalandırmada da radyatör kapanır."],
+  'boiler-cold': ["Ev hiç fazla soğumaz.", "Sınır yüksek ayarlanırsa kombi fazla çalışır, fatura artar."],
+  'blinds-heat': ["Yazın güneşi dışarıda tutar, klima daha az çalışır.", "Gündüz oda kararır."],
+  'purifier-pm25': ["Kirli havayı hızla temizler.", "Yüksek hız gürültülüdür ve daha çok elektrik harcar."],
+  'purifier-clean': ["Gereksiz yüksek hızda çalışmaz, sessizleşir.", "Yalnızca \"hızlansın\" fikriyle birlikte anlamlıdır."],
+  'purifier-window': ["Dış havayı temizlemeye çalışıp boşa enerji harcamaz.", "Pencere kapanınca kendiliğinden yeniden açılmaz."],
+  'purifier-sleep': ["Uykunuzu bölmez.", "Sessiz modda temizleme daha yavaştır."],
+  'fan-warm': ["Sıcakta elle açmaya gerek kalmaz.", "Odada kimse yokken de çalışabilir."],
+  'fan-cool-off': ["Gereksiz çalışmayı önler, elektrik tasarrufu sağlar.", "Serin sevenlere 24° erken gelebilir."],
+  'vacuum-away': ["Evdeyken gürültü olmaz, süpürge ayağınıza dolanmaz.", "Yerdeki kablo ve çorapları toplamayı unutmayın; kilit ya da hareket yanlış anlaşılırsa evdeyken de başlayabilir."],
+  'vacuum-home': ["Eve gelince süpürge yolunuzda olmaz.", "O günkü temizlik yarım kalır."],
+  'vacuum-error': ["Sıkışan süpürge saatlerce beklemez.", "Haber alsanız da kurtarmak için evde biri gerekir."],
+  'kettle-morning': ["Kalkınca su hazırdır.", "Akşamdan su konmalı; yalnızca hafta içi."],
+  'kettle-ready': ["Başında beklemezsiniz.", "Yalnızca haber verir."],
+  'kettle-forgot': ["Unutulan ısıtıcıda güvenlik ve tasarruf sağlar.", "20 dakikadan uzun süren bir işte de kapanır."],
+  'feeder-schedule': ["Evde olmasanız da öğün aksamaz.", "Makine sıkışırsa ya da mama biterse fark etmezsiniz; \"Mama azalınca\" fikriyle birlikte kurun."],
+  'feeder-low': ["Mama bitmeden haber alırsınız.", "Doluluk ölçümü markaya göre kaba olabilir."],
+  'litter-full': ["Hazne taşmadan boşaltırsınız.", "Yalnızca haber verir."],
+  'litter-daily': ["Koku birikmez.", "Ek tur hazneyi daha çabuk doldurur."],
+  'tv-ambient': ["Tek dokunuşla film havası.", "Yalnızca Evra'nın kendi TV kumandasıyla çalışır."],
+  'tv-off-empty': ["Uyuyakalınca TV bütün gece açık kalmaz.", "Hareketsiz izleyende de kapanabilir; süreyi uzatın."],
+  'standby-killer': ["Bekleme tüketimini keser (bir evin elektriğinin %5–10'u).", "Modem, uydu alıcısı gibi hep açık kalması gereken cihazların prizinde kullanmayın; kapanınca prizi elle açmak gerekir."],
+  'appliance-done': ["Çamaşır makinede bekleyip kokmaz.", "Programın bekleme aralarında yanlışlıkla \"bitti\" diyebilir."],
+  'plug-off-empty': ["Açık unutulan ütü ya da ısıtıcı riskini azaltır.", "Buzdolabı, modem gibi sürekli çalışması gereken cihazlarda kullanmayın."],
+  'trv-empty': ["Boş odayı ısıtmaz; en çok tasarruf sağlayanlardan biri.", "Odaya girince yeniden ısınması zaman alır."],
+  'leaving-home': ["Çıkınca hiçbir şey açık kalmaz.", "Evde biri kalırken kapıyı kilitlerseniz onun ışığı da söner."],
+  'fan-empty': ["Boş odada vantilatör çalışmaz.", "Hareketsiz yatan birini görmeyebilir."],
+  'blinds-sunset': ["Akşam mahremiyet sağlar, kışın ısı kaybını azaltır.", "Gün batımını izlemek isterseniz elle açmanız gerekir."],
+  'blinds-morning': ["Güne gün ışığıyla başlarsınız.", "Evde uyuyan varsa da açılır; hafta sonu saatini kendinize göre değiştirin."],
+  'curtains-together': ["Tek dokunuşla iki kanat; aynı raydaki perdeler çarpışmaz.", "Perdeyi kendi kumandasıyla oynatırsanız Evra görmez, diğeri gelmez."],
+  'curtains-wake': ["Yavaş açılış, iki perde aynı anda.", "Evde uyuyan varsa da açılır; saatleri kendinize göre değiştirin."],
+  'curtains-noon': ["Öğle sıcağını keser, oda serin kalır.", "Kışın güneşin ısısını da keser, oda kararır."],
+  'smoke-alarm': ["Uyurken bile herkes uyarılır, çıkış yolu aydınlanır.", "Mutfak dumanında yanlış alarm verebilir."],
+  'gas-alarm': ["Gaz kaçağında hayati uyarı verir.", "Gazı kendisi kesmez; ne yapacağınızı söyler."],
+  'leak-alert': ["Küçük kaçağı büyümeden yakalar.", "Yalnızca sensörün olduğu noktayı algılar."],
+  'leak-shutoff': ["Siz evde yokken de su hasarını durdurur.", "Yanlış alarmda bütün evin suyu kesilir; vanayı elle açmanız gerekir."],
+  'sos-alert': ["Yalnız yaşayan ya da yaşlı biri için hızlı yardım.", "Yanlışlıkla basılırsa aile boşuna telaşlanır."],
+  'inactivity': ["Yalnız yaşayan yakınınız düşerse geç kalınmaz.", "Uzun uyku ya da evden uzun süre ayrılma yanlış uyarı verebilir."],
+  'night-movement': ["Gece beklenmedik hareketi bildirir.", "Gece kalkan biri ya da evcil hayvan varsa sık yanlış uyarı gelir."],
+  'auto-lock': ["Kapı kilitsiz gece geçmez.", "Geç dönen biri kapıyı kilitli bulur (anahtar ya da parmak izi gerekir)."],
+  'unlocked-reminder': ["Kapı açık unutulmaz.", "Kapının önünde iş yaparken (ör. alışveriş taşırken) kilitlenebilir."],
+  'away-siren': ["Hırsızı korkutur, size haber verir.", "Evde kalan biri ya da evcil hayvan siren çaldırabilir; yalnızca hafta içi gündüz."],
+  'camera-privacy': ["Evdeyken kamera sizi izlemez.", "Biri hareket edince kamera kapanır; o sırada içeri giren biri kaydedilmez."],
+  'doorstep-light': ["Kapıya gelen karanlıkta kalmaz, caydırıcıdır.", "Yoldan geçenler ya da hayvanlar da yakabilir."],
+  'garden-water': ["Sulamayı unutmazsınız.", "Yağmurda da sular; hava durumuna bakmaz."],
+};
+for (const idea of IDEAS) [idea.pro, idea.con] = NOTES[idea.id] || [];
 
 // ---- putting it together ------------------------------------------------------------
 
