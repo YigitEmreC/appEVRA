@@ -253,27 +253,32 @@ export function coverBox(r, modules) {
   // A software limit: Evra stops it at the ends too, for a motor that runs too far (rf-cover.js soft).
   const soft = h('input', { type: 'checkbox', checked: !!r.cover?.soft });
   // The motor's own end points live in the motor (set over Bluetooth); Evra only sends the remote's keys.
-  const limits = h('details', { class: 'rf-test' }, h('summary', null, 'Motorun uç noktalarını ayarlama (Şımart uygulaması)'),
-    h('p', { class: 'muted small' }, "Perdenin tam açık ve tam kapalı yerini motor kendisi bilir; Evra ve kumanda yalnızca Aç, Kapat ve Durdur gönderir, motor kendi ucunda durur. Uçlar motora Evra'dan yazılamaz, telefondan Şımart uygulamasıyla bir kez ayarlanır:"),
+  const limits = h('details', { class: 'rf-test' }, h('summary', null, 'Motorun uç noktalarını ayarlama (Smart Life uygulaması)'),
+    h('p', { class: 'muted small' }, "Perdenin tam açık ve tam kapalı yerini motor kendisi bilir; Evra ve kumanda yalnızca Aç, Kapat ve Durdur gönderir, motor kendi ucunda durur. Uçlar motora Evra'dan yazılamaz, telefondan Smart Life uygulamasıyla (Bluetooth) bir kez ayarlanır:"),
     h('ol', { class: 'muted small steps' },
-      h('li', null, "Telefonun Bluetooth'unu açın, perdenin yanında (birkaç metre içinde) Şımart uygulamasını açıp perdeyi seçin."),
-      h('li', null, "Ayarlar (sağ üstteki kalem ya da ⋯) → limit ayarı. Uygulamanın sürümüne göre adı \"Limit\", \"Sınır ayarı\", \"Stroke\" ya da \"Kalibrasyon\" olabilir."),
+      h('li', null, "Telefonun Bluetooth'unu açın, perdenin yanında (birkaç metre içinde) Smart Life uygulamasını açın. Perde listede yoksa: sağ üstteki + → Cihaz ekle; uygulama yakındaki perdeyi Bluetooth'la kendisi bulur, ekleyin."),
+      h('li', null, "Perdeye dokunun → sağ üstteki kalem ya da ⋯ (Ayarlar) → limit ayarı. Uygulamanın sürümüne göre adı \"Limit ayarı\", \"Sınır\", \"Strok\" ya da \"Kalibrasyon\" olabilir."),
       h('li', null, "Perdeyi uygulamadaki oklarla tam açık olmasını istediğiniz yere götürün → açık ucu kaydedin."),
       h('li', null, "Perdeyi tam kapalı olmasını istediğiniz yere götürün → kapalı ucu kaydedin. Aynı rayda iki perde varsa ortada birbirine değmeden 2–3 cm kalsın."),
       h('li', null, "Kendi kumandasıyla tam açıp kapatın: perde yeni uçlarda kendiliğinden durmalı."),
       h('li', null, "Evra'da: \"Uçlarda da Evra durdursun\"u kapatın, tam açılma süresini yeniden ölçün, Ayarları kaydet ve perdeye bir kez Kapat'a basın (yüzde sıfırlanır).")),
     h('p', { class: 'muted small' }, "Uygulamada motorun yönünü değiştirdiyseniz Aç ile Kapat yer değiştirir: Evra'da \"Yönü ters çevir\"i buna göre ayarlayın."));
   const softField = h('label', { class: 'check-row' }, soft, h('span', null, h('strong', null, 'Uçlarda da Evra durdursun'),
-    h('small', { class: 'muted' }, " Perde fazla gidiyorsa (ör. aynı raydaki diğer perdeyi itiyorsa) açın ve süreyi, perdenin durmasını istediğiniz noktaya kadar ölçün. Açıkken tam açma ve kapamada da süre dolunca Durdur gider; perde zaten uçtayken Aç/Kapat bir şey yapmaz. Yüzde kayarsa \"Konumu düzelt\"i kullanın. Asıl çözüm motorun uç noktalarını Şımart uygulamasından ayarlamaktır.")));
+    h('small', { class: 'muted' }, " Perde fazla gidiyorsa (ör. aynı raydaki diğer perdeyi itiyorsa) açın ve süreyi, perdenin durmasını istediğiniz noktaya kadar ölçün. Açıkken tam açma ve kapamada da süre dolunca Durdur gider; perde zaten uçtayken Aç/Kapat bir şey yapmaz. Yüzde kayarsa \"Konumu düzelt\"i kullanın. Asıl çözüm motorun uç noktalarını Smart Life uygulamasından ayarlamaktır (aşağıda anlatılıyor).")));
   // Some motors take a second press as a new command (rf-cover.js single): every key once then.
   const single = h('input', { type: 'checkbox', checked: !!r.cover?.single });
   const singleField = h('label', { class: 'check-row' }, single, h('span', null, h('strong', null, 'Her tuşu bir kez gönder'),
     h('small', { class: 'muted' }, " Evra normalde her tuşu iki kez gönderir (motor tek basışı kaçırmasın diye). Perde ikinci basışta duruyorsa ya da dururken Durdur'a basınca kendiliğinden hareket ediyorsa açın. Aşağıdaki sinyal testi bunu sizin için bulur.")));
   const test = signalTest(m, openKey, () => keyOf('stop'), (yes) => { single.checked = yes; });
+  const closeKey = () => (reverse.checked ? keyOf('power_on', 'up') : keyOf('power_off', 'down'));
+  const jog = jogBox(m, openKey, closeKey, () => keyOf('stop'), () => single.checked);
   // The motor runs the other way round (its Aç closes it): Aç and Kapat swap.
   const reverse = h('input', { type: 'checkbox', checked: !!r.cover?.reverse });
   const reverseField = h('label', { class: 'check-row' }, reverse, h('span', null, h('strong', null, 'Yönü ters çevir'),
     h('small', { class: 'muted' }, " Aç'a basınca perde kapanıyorsa açın: Aç ile Kapat yer değiştirir; konum çubuğu da kendiliğinden çevrilir.")));
+  // Everyday: measure, move, fix the position. The rest is folded away.
+  const more = h('details', { class: 'rf-more' }, h('summary', null, 'Gelişmiş ayarlar ve sorun giderme'),
+    reverseField, softField, singleField, test, limits);
   const box = h('div', { class: 'rf-cover' }, h('strong', null, icon('curtain', 16), ' Perde olarak kullan'));
   if (linked) {
     const save = h('button', { class: 'btn small primary', type: 'button' }, icon('check', 14), 'Ayarları kaydet');
@@ -302,7 +307,7 @@ export function coverBox(r, modules) {
       h('p', { class: 'muted small' }, "Evra'daki yüzde perdenin gerçek yerini göstermiyorsa: perdeyi kendi kumandasıyla bir uca götürün, sonra buradan söyleyin. Perde hareket etmez."),
       h('div', { class: 'btn-row' }, fix(0, 'Perde şu an tam kapalı'), fix(100, 'Perde şu an tam açık')));
     box.append(h('p', { class: 'muted small' }, `Bu kumanda Cihazlar'da "${store.get(linked.entity)?.attributes?.friendly_name || remoteName(r)}" perdesi olarak görünür: Aç, Durdur, Kapat ve yüzde ayarı. Konum süreden hesaplanır; perdeyi elle ya da kendi kumandasıyla oynatırsanız bir sonraki tam açılış ya da kapanışta düzelir.`),
-      timeField, how, reverseField, softField, singleField, test, limits, fixRow, h('div', { class: 'btn-row' }, save, h('span', { class: 'sep' }), drop));
+      timeField, how, jog, fixRow, more, h('div', { class: 'btn-row' }, save, h('span', { class: 'sep' }), drop));
     return box;
   }
   const deviceArea = store.devices.get(r.module)?.area_id || '';
@@ -320,10 +325,66 @@ export function coverBox(r, modules) {
   box.append(
     h('p', { class: 'muted small' }, "Perde motorunun kumandasıysa: Cihazlar'da ve odasında gerçek bir perde gibi görünür (Aç, Durdur, Kapat ve yüzde ayarı); sahnelerde, otomasyonlarda ve EvrAI'de kullanılır. Konum, tam açılma süresinden hesaplanır."),
     keys ? null : h('p', { class: 'hint warn' }, icon('alert', 16), 'Önce "Tuşları öğret ve düzelt"ten Aç, Kapat ve Durdur tuşlarını öğretin.'),
-    timeField, how, reverseField, softField, singleField, test, limits,
+    timeField, how, jog,
     h('label', { class: 'field' }, h('span', null, 'Oda'), room),
+    more,
     h('div', { class: 'btn-row' }, make));
   return box;
+}
+
+// Move the curtain from Evra, a little or until Durdur, to line it up (before measuring, or
+// before "Konumu düzelt"). Sends the remote's keys straight away: Evra's count doesn't change.
+function jogBox(m, openKey, closeKey, stopKey, once) {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const step = h('select', { class: 'select', 'aria-label': 'Ne kadar gitsin' },
+    h('option', { value: '500' }, 'Biraz (0,5 sn)'), h('option', { value: '2000' }, 'Orta (2 sn)'), h('option', { value: '0' }, "Durdur'a basana kadar"));
+  const say = h('span', { class: 'muted small', role: 'status' });
+  // Like the curtain itself (rf-cover.js): twice, or once for a motor that takes a second press as a new command.
+  const press = async (key) => {
+    for (let i = 0; i < (once() ? 1 : 2); i++) {
+      if (i) await wait(400);
+      await sendCode(m, buttonCode(key));
+    }
+  };
+  const ready = () => {
+    if (m && openKey() && closeKey() && stopKey()) return true;
+    toast('Önce Aç, Kapat ve Durdur tuşlarını öğretin', 'error');
+    return false;
+  };
+  let busy = false;
+  const move = (keyFn, label) => async () => {
+    if (busy || !ready()) return;
+    busy = true;
+    const ms = Number(step.value);
+    say.textContent = label;
+    try {
+      const t0 = Date.now();
+      await press(keyFn());
+      if (ms) {
+        await wait(Math.max(0, ms - (Date.now() - t0)));
+        await press(stopKey());
+        say.textContent = '';
+      } else say.textContent = `${label} Durdur'a basın.`;
+    } catch (e) { say.textContent = ''; toast(`Gönderilemedi: ${e?.message || e}`, 'error'); }
+    busy = false;
+  };
+  const stop = async () => {
+    if (!ready()) return;
+    try { await press(stopKey()); say.textContent = ''; } catch (e) { toast(`Gönderilemedi: ${e?.message || e}`, 'error'); }
+  };
+  const b = (iconName, label, fn) => {
+    const el = h('button', { class: 'btn small', type: 'button' }, icon(iconName, 14), label);
+    el.addEventListener('click', fn);
+    return el;
+  };
+  return h('div', { class: 'field' }, h('span', null, 'Perdeyi oynat'),
+    h('p', { class: 'muted small' }, "Perdeyi buradan istediğiniz yere getirin: ölçmeden önce tam kapalıya, ya da \"Konumu düzelt\"ten önce bir uca. Bu düğmeler Evra'daki yüzdeyi değiştirmez. Motor kendi uç noktasının ötesine gitmez; uçları değiştirmek için \"Gelişmiş ayarlar\" → \"Motorun uç noktaları\"."),
+    h('div', { class: 'btn-row jog-row' },
+      b('down', 'Kapat yönüne', move(closeKey, 'Kapanıyor…')),
+      b('stop', 'Durdur', stop),
+      b('up', 'Aç yönüne', move(openKey, 'Açılıyor…')),
+      step),
+    say);
 }
 
 // Two questions that tell how the motor takes a repeated press (rf-cover.js single):

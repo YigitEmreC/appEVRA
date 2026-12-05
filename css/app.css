@@ -3169,6 +3169,12 @@ button.support-opt { font: inherit; text-align: left; cursor: pointer; width: 10
 .rf-test[open] summary { margin-bottom: 8px; }
 .rf-test .btn-row { flex-wrap: wrap; }
 .rf-test .steps { margin: 6px 0; padding-left: 20px; display: grid; gap: 4px; }
+.jog-row { flex-wrap: wrap; align-items: center; }
+.jog-row .select { width: auto; }
+.rf-more { border: 1px solid var(--line, rgba(127,127,127,.2)); border-radius: 12px; padding: 10px 12px; }
+.rf-more > summary { cursor: pointer; font-weight: 650; }
+.rf-more[open] { display: grid; gap: 10px; }
+.group-members { display: grid; gap: 12px; }
 .group-pick { display: grid; gap: 6px; }
 .group-pick .check-row { display: flex; gap: 10px; align-items: center; }
 .list-row-group { border-top: 1px solid var(--line); }

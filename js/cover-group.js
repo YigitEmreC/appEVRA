@@ -27,7 +27,21 @@ export async function createCoverGroup(name, entities, areaId) {
   const entity = await waitFor(() => [...store.entities.values()].find((e) => e.config_entry_id === entry)?.entity_id);
   if (!entity) throw new Error('Grup oluşturuldu ama görünmedi; sayfayı yenileyin');
   if (areaId) await b.updateEntity(entity, { area_id: areaId }).catch(() => {});
+  await dropTogether(entities);
   return entity;
+}
+
+/** The old "Perdeler birlikte" idea fights a group (it fully opened the other curtain when one
+ *  went to a percentage); the group moves them together, so it goes. */
+export async function dropTogether(entities) {
+  const b = store.backend;
+  for (const s of store.all('automation')) {
+    const id = s.attributes?.id;
+    if (!id || !/^Perdeler birlikte/.test(s.attributes.friendly_name || '')) continue;
+    const cfg = await b.fetchAutomationConfig(id).catch(() => null);
+    const text = JSON.stringify(cfg || {});
+    if (cfg && entities.some((e) => text.includes(`"${e}"`) || text.includes(`'${e}'`))) await b.deleteAutomation(id).catch(() => {});
+  }
 }
 
 /** Undoes the group; the curtains stay as they are. */

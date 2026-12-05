@@ -2,7 +2,7 @@ import { CATEGORIES, PRODUCTS, productById, productForDevice, PAIRING_LABEL } fr
 import { offlineBanner, connectionCard } from '../device-health.js';
 import { deviceSettings } from '../device-settings.js';
 import { store, userDevices, coverGroups, groupOf, sortedAreas, deviceName, areaName, deviceEntities } from '../store.js';
-import { createCoverGroup, removeCoverGroup } from '../cover-group.js';
+import { createCoverGroup, removeCoverGroup, dropTogether } from '../cover-group.js';
 import { h, num, numVal, isAvailable, toast, sleep, fold } from '../util.js';
 import { icon } from '../icons.js';
 import { mascot } from '../mascot.js';
@@ -357,20 +357,22 @@ function rfCoverSettings(d, local) {
 
 // Curtains on one window as one device (js/cover-group.js). On a group: its curtains and "undo".
 // On a curtain: its group, or a form to link it with the others on the window.
-function coverGroupCard(d) {
+function coverGroupCard(d, local) {
   if (store.backend?.mode !== 'live') return null;
   const coverOf = (dev) => deviceEntities(dev.id).find((e) => e.entity_id.startsWith('cover.'))?.entity_id;
   if (d.group) {
     const devs = groupMembers(d);
+    dropTogether(store.get(d.id.slice(2))?.attributes?.entity_id || []).catch(() => {}); // a group made before v128
     const undo = h('button', { class: 'btn small danger', type: 'button' }, icon('trash', 14), 'Grubu çöz');
     undo.addEventListener('click', async () => {
       if (!confirm('Grup çözülsün mü? Perdeler ayrı ayrı cihaz olarak kalır.')) return;
       undo.disabled = true;
       try { await removeCoverGroup(d); toast('Grup çözüldü'); location.hash = '#/devices'; } catch (e) { toast(`Çözülemedi: ${e.message}`, 'error'); undo.disabled = false; }
     });
-    return card({ title: 'Bu gruptaki perdeler', iconName: 'curtain' },
-      h('p', { class: 'muted small' }, 'Grup tek cihaz gibi çalışır: Aç, Kapat, Durdur ve yüzde perdelerin hepsine birden gider. Bir perde tepki vermiyorsa ya da yanlış yerde duruyorsa kendi sayfasından ayarlayın ve sorun giderin.'),
-      h('div', { class: 'list' }, devs.map(deviceRow)),
+    return h('section', { class: 'group-members' },
+      h('h3', { class: 'group-title' }, 'Perdeler tek tek'),
+      h('p', { class: 'muted small' }, "Yukarıdaki düğmeler perdelerin hepsini birlikte oynatır. Birini tek başına oynatmak için aşağıdakini kullanın; ayarları için \"Ayrıntılar\"."),
+      devs.map((x) => deviceCardFor(x, local)),
       h('div', { class: 'btn-row' }, undo));
   }
   const mine = coverOf(d);
@@ -453,7 +455,7 @@ function renderDetail(root, cleanup, deviceId) {
     }));
     const own = deviceSettings(d, local);
     const rfBox = d.virtual && !d.group ? rfCoverSettings(d, local) : null;
-    const groupBox = coverGroupCard(d);
+    const groupBox = coverGroupCard(d, local);
     root.replaceChildren(
       backLink('#/devices', 'Cihazlar'),
       h('header', { class: 'detail-head' },

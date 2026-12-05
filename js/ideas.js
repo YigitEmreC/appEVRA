@@ -539,28 +539,7 @@ export const IDEAS = [
       actions: x.all('cover').map((c) => act(c, 'open_cover')) }),
   },
 
-  // ---- two curtains of one window (often on one rail): together, so they meet in the middle
-  {
-    id: 'curtains-together', category: 'Comfort', icon: 'curtain', needs: ['coverPair'],
-    title: 'Aynı penceredeki perdeler birlikte açılıp kapansın',
-    text: 'Odadaki perdelerden biri açılmaya ya da kapanmaya başlayınca diğerleri de aynı yöne gider. İki kanatlı pencerede tek dokunuş yeter; aynı raydaki perdeler ortada birbirini itmez.',
-    build: (x) => {
-      const others = (dir) => x.coverPair.map((e) => ({
-        if: [{ condition: 'template', value_template: `{{ trigger.entity_id != '${e}' and not is_state('${e}', '${dir === 'open' ? 'opening' : 'closing'}') }}` }],
-        then: [act(e, `${dir}_cover`)],
-      }));
-      return { alias: `Perdeler birlikte${inRoom(x)}`, mode: 'single',
-        // Some curtains (Tuya cloud) never report opening / closing, only jump from closed to open
-        // or back: those jumps start the others too. Only from the other end, so an RF curtain
-        // settling (opening → open) doesn't count twice.
-        triggers: [{ ...when(x.coverPair, 'opening'), id: 'open' }, { ...when(x.coverPair, 'open'), from: 'closed', id: 'open' },
-          { ...when(x.coverPair, 'closing'), id: 'close' }, { ...when(x.coverPair, 'closed'), from: 'open', id: 'close' }], conditions: [],
-        actions: [{ choose: [
-          { conditions: [{ condition: 'trigger', id: 'open' }], sequence: others('open') },
-          { conditions: [{ condition: 'trigger', id: 'close' }], sequence: others('close') },
-        ] }] };
-    },
-  },
+  // ---- two curtains of one window: for moving them together, link them as one device (js/cover-group.js)
   {
     id: 'curtains-wake', category: 'Lighting', icon: 'curtain', needs: ['coverPair'],
     title: 'Sabah perdeler birlikte, yavaş yavaş açılsın',
@@ -729,7 +708,6 @@ const NOTES = {
   'fan-empty': ["Boş odada vantilatör çalışmaz.", "Hareketsiz yatan birini görmeyebilir."],
   'blinds-sunset': ["Akşam mahremiyet sağlar, kışın ısı kaybını azaltır.", "Gün batımını izlemek isterseniz elle açmanız gerekir."],
   'blinds-morning': ["Güne gün ışığıyla başlarsınız.", "Evde uyuyan varsa da açılır; hafta sonu saatini kendinize göre değiştirin."],
-  'curtains-together': ["Tek dokunuşla iki kanat; aynı raydaki perdeler çarpışmaz.", "Biri yüzdeye giderken diğerini tamamen açar ya da kapatır, kendi kumandasıyla oynatılanı görmez. Perdeleri cihaz sayfasından tek cihaz olarak bağlamak daha iyidir."],
   'curtains-wake': ["Yavaş açılış, iki perde aynı anda.", "Evde uyuyan varsa da açılır; saatleri kendinize göre değiştirin."],
   'curtains-noon': ["Öğle sıcağını keser, oda serin kalır.", "Kışın güneşin ısısını da keser, oda kararır."],
   'smoke-alarm': ["Uyurken bile herkes uyarılır, çıkış yolu aydınlanır.", "Mutfak dumanında yanlış alarm verebilir."],
