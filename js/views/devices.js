@@ -537,6 +537,18 @@ function renderProduct(root, cleanup, p) {
     return;
   }
 
+  if (p.pairing === 'rf') {
+    show(h('p', null, p.note),
+      h('ol', { class: 'steps' }, [
+        'Motoru önce kendi kumandasıyla çalıştırın (iki motorda her biri kumandanın ayrı kanalına eşlenir).',
+        'Kumanda ekle → tür olarak RF (433 MHz) → IR + RF modülünü seçin.',
+        'Aç, Kapat ve Durdur tuşlarını öğretin: kumandayı modüle 10–30 cm yakın tutup tuşa basın.',
+        "Kumandayı düzenle → Perde olarak kullan: tam açılma süresini ölçün, odayı seçip Perdeyi oluştur'a basın. Perde Cihazlar'da görünür.",
+      ].map((t) => h('li', null, t))),
+      h('a', { class: 'btn primary', href: '#/remotes/new' }, icon('plus', 16), 'Kumanda ekle'));
+    return;
+  }
+
   if (p.pairing === 'zigbee') {
     const start = h('button', { class: 'btn primary', type: 'button' }, icon('link', 16), 'Eşleştirmeyi başlat');
     show(h('p', null, 'Eşleştirme, merkezi yaklaşık 4 dakika yeni Zigbee cihazlarına açar.'),

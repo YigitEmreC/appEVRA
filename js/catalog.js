@@ -223,8 +223,8 @@ export const PRODUCTS = [
   {
     id: 'curtain', category: 'covers', kind: 'cover', icon: 'curtain', coverClass: 'curtain',
     name: 'Akıllı Klasik Perde Motoru (Kornişli)', nameEn: 'Curtain track motor',
-    model: 'Şımart akıllı perde motoru (Wi-Fi)', protocol: 'Wi-Fi (bulut)', pairing: 'cloud', integration: 'tuya', match: ['curtain motor', 'curtain robot'],
-    note: 'Üreticinin bulutu üzerinden bağlanır; internet olmadan uzaktan kontrol çalışmaz.',
+    model: 'Şımart akıllı perde motoru (Bluetooth + 433 MHz kumanda)', protocol: 'RF 433 MHz (kumandası, IR + RF modülüyle)', pairing: 'rf', match: ['curtain motor', 'curtain robot'],
+    note: "Motor kendi 433 MHz kumandasıyla gelir; Evra'ya kumandası öğretilerek bağlanır. IR + RF modülü (ör. Tuya S01RF) gerekir; Wi-Fi, internet ya da Tuya hesabı gerekmez.",
   },
   {
     id: 'shutter', category: 'covers', kind: 'cover', icon: 'shutter', coverClass: 'shutter',
@@ -309,6 +309,35 @@ for (const p of PRODUCTS) {
   });
 }
 
+// Field corrections over the catalogue's texts (catalog-details.js is generated from the PDF and
+// would lose a hand edit). Şımart SM-SCM-B (Dec 2026): Bluetooth only, with a 433 MHz remote;
+// Evra drives it through an IR + RF module as an RF curtain (js/rf-cover.js). The catalogue had it
+// as a Wi-Fi cloud motor, so its help talked about Wi-Fi and the internet.
+const CORRECTED = {
+  curtain: {
+    catalogueModel: 'Şımart akıllı perde motoru (Bluetooth + 433 MHz kumanda)',
+    features: ['Ray ve motor birlikte', 'Kendi kumandasıyla da çalışır', 'Saat, sahne ve otomasyon desteği'],
+    setup: [
+      'Pencere genişliği ölçülür, uygun uzunlukta ray hazırlanır.',
+      'Teknisyen rayı monte eder, motoru takar, perdeyi asar; motor kendi kumandasıyla eşleştirilir (iki motorda her biri kumandanın ayrı kanalına).',
+      "Kumandanın Aç, Kapat ve Durdur tuşları Evra'nın IR + RF modülüne öğretilir; Evra kumandayı gerçek bir perdeye çevirir ve tam açılma süresini ölçer.",
+    ],
+    howItWorks: "Motor kayışı çekerek perdeyi ray üzerinde kaydırır. Evra, motorun kendi 433 MHz kumandasının sinyalini IR + RF modülünden gönderir; Wi-Fi ve internet gerekmez. Motor nerede olduğunu söylemediği için konum, tam açılma süresinden hesaplanır.",
+    troubleshooting: [
+      { problem: "Evra'dan basınca perde hiç tepki vermiyor", solution: "Önce motorun kendi kumandasıyla deneyin. Kumandayla da çalışmıyorsa motorun elektriğini kontrol edin. Kumandayla çalışıyorsa IR + RF modülü prizde ve ışığı yanıyor mu bakın; modülü perdeye yaklaştırın (arada kalın duvar olmasın), gerekirse tuşları yeniden öğretin (Kumandalar → Tuşları öğret ve düzelt)." },
+      { problem: 'Komutu bazen duymuyor', solution: 'Evra her tuşu iki kez gönderir. Hâlâ kaçırıyorsa IR + RF modülünü perdeye yaklaştırın.' },
+      { problem: "Doğru yere gelince durmuyor, ancak ikinci Durdur'la duruyor", solution: "Evra Durdur'u iki kez, 1,2 saniye sonra bir kez daha gönderir. Uygulama güncellendikten sonra perdenin sayfasında Perde ayarları → Ayarları kaydet'e bir kez basın." },
+      { problem: "Aç'a basınca perde kapanıyor", solution: 'Perde ayarları → Yönü ters çevir → Ayarları kaydet. Aç ile Kapat yer değiştirir, konum da çevrilir.' },
+      { problem: 'Gösterilen yüzde yanlış', solution: "Perde kendi kumandasıyla ya da elle oynatıldıysa Evra bunu görmez. Bir kez Kapat'a basıp bitmesini bekleyin; sürekli kayıyorsa Perde ayarlarında tam açılma süresini yeniden ölçün." },
+      { problem: 'İki perde birlikte açılacakken biri kalıyor', solution: "Aynı modülden giden sinyaller sıraya alınır; ikinci perde yaklaşık 1 saniye sonra başlar. Güncellemeden sonra perdelerden birinde Ayarları kaydet'e bir kez basın." },
+      { problem: 'Aynı raydaki perdeler ortada birbirini itiyor', solution: "Motorun uç noktası (limit) yanlış: Şımart uygulamasından (telefonun Bluetooth'u açık, perdenin yanında) limitleri ayarlayın. Olmazsa Perde ayarları → Uçlarda da Evra durdursun." },
+      { problem: "Tuya / Smart Life'ta çevrimdışı (hata 2001)", solution: "Bu motor yalnızca Bluetooth'ludur; Tuya bulutuna ancak bir Tuya Bluetooth ağ geçidiyle bağlanır. Evra'da kumandasıyla kullanın; Tuya'dan gelen çevrimdışı kopyasını Cihazlar'dan kaldırın." },
+      { problem: 'Perde yarıda takılıyor ya da ses yapıyor', solution: 'Raydaki makaralar ya da perde kancaları takılıyor olabilir; ray temizlenir, kancalar ve kayış gerginliği kontrol edilir.' },
+    ],
+  },
+};
+for (const p of PRODUCTS) if (CORRECTED[p.id]) Object.assign(p, CORRECTED[p.id]);
+
 export const productById = (id) => PRODUCTS.find((p) => p.id === id) || null;
 
 // Which catalogue product a Home Assistant device is, if any.
@@ -328,5 +357,6 @@ export const PAIRING_LABEL = {
   flow: 'Wi-Fi kurulumu',
   matter: 'Matter kodu',
   cloud: 'Bulut hesabı',
+  rf: 'Kumandası öğretilir (RF)',
   none: 'Eşleştirme gerekmez',
 };

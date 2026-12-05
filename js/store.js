@@ -98,7 +98,11 @@ export const store = {
     try {
       return await this.backend.callService(domain, service, data, t);
     } catch (e) {
-      toast(`Olmadı (${service.replace(/_/g, ' ')}): ${e.message}`, 'error');
+      // Tuya's 2001: the device is offline for the cloud (e.g. a Bluetooth-only motor without a gateway).
+      const why = /tuya/i.test(e.message) && /\b2001\b/.test(e.message)
+        ? "cihaz çevrimdışı; Tuya bulutu ona ulaşamıyor (yalnızca Bluetooth'lu cihazlar Tuya'da ancak Bluetooth ağ geçidiyle çalışır)"
+        : e.message;
+      toast(`Olmadı (${service.replace(/_/g, ' ')}): ${why}`, 'error');
       throw e;
     }
   },

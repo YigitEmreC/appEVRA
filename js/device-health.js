@@ -17,7 +17,7 @@ import { store, deviceName, deviceEntities, userDevices } from './store.js';
 import { h, toast, relTime } from './util.js';
 import { icon } from './icons.js';
 import { card } from './components.js';
-import { productForDevice } from './catalog.js';
+import { productForDevice, productById } from './catalog.js';
 
 const GRACE = 2 * 60 * 1000; // a device must be gone this long before we say so (not at start-up)
 
@@ -187,9 +187,26 @@ const PRODUCT_NOTES = {
   'water-valve': ['Vana kolunun motoru ana vanaya sıkıca oturmalı; bağlantı gelse de vana dönmüyorsa kelepçeyi kontrol edin.'],
 };
 
+// A curtain made from an RF remote (js/rf-cover.js): no network of its own, so no "reconnect" and
+// no Wi-Fi steps (field note: the curtain's help talked about Wi-Fi). Its own known problems.
+function rfCard(d) {
+  const p = productById('curtain');
+  return card({ title: 'Sorun giderme', iconName: 'curtain', className: 'conn-card' },
+    h('p', { class: 'muted small' }, 'Bu perde, motorun kendi kumandasının sinyaliyle çalışır (IR + RF modülünden); Wi-Fi ya da internet bağlantısı yoktur. Evra sinyali gönderir ama perdenin gerçekten hareket edip etmediğini göremez.'),
+    h('details', { class: 'conn-tips known-issues', open: true },
+      h('summary', null, 'Olmazsa ne yapmalı?'),
+      h('div', { class: 'issue-list' }, (p?.troubleshooting || []).map((t) => h('details', { class: 'issue' },
+        h('summary', null, t.problem),
+        h('p', null, t.solution))))),
+    h('div', { class: 'support-cta' },
+      h('div', null, h('strong', null, 'Hâlâ çözülmedi mi?'), h('small', { class: 'muted' }, 'Cihazın bilgileri mesaja kendiliğinden eklenir.')),
+      h('a', { class: 'btn small', href: `#/support?device=${encodeURIComponent(d.id)}` }, icon('sos', 15), 'Evra desteğine yaz')));
+}
+
 export function kindOfLink(d, p) {
   const ids = (d.identifiers || []).map((i) => i[0]);
   if (ids.includes('zha')) return 'zigbee';
+  if (ids.includes('tuya')) return 'cloud'; // the Tuya cloud, whatever the product (e.g. the curtain motor's cloud copy)
   if (ids.includes('matter') && p?.id === 'lock') return 'thread';
   const proto = (p?.protocol || '').toLowerCase();
   if (proto.includes('bulut') || p?.pairing === 'cloud') return 'cloud';
@@ -245,6 +262,7 @@ export function tipsFor(d, p = productForDevice(d)) {
 }
 
 export function connectionCard(d, cleanup) {
+  if (d.virtual) return rfCard(d);
   const p = productForDevice(d);
   const status = h('div', { class: 'conn-status' });
   const entryLine = h('p', { class: 'muted small conn-entry' });
