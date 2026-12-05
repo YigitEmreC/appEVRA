@@ -9,7 +9,7 @@ import {
   remotes, loadRemotes, onRemotes, saveRemote, deleteRemote, builtinAvailable, builtinModule, remoteName,
   missingBuiltins, restoreBuiltins,
 } from '../remote-list.js';
-import { coverKeys, createCover, updateCover, removeCover, setCount } from '../rf-cover.js';
+import { coverKeys, createCover, updateCover, removeCover, setCount, sendKey } from '../rf-cover.js';
 import { renderRemoteNew } from './remote-new.js';
 import { renderRemoteKeys } from './remote-keys.js';
 
@@ -270,8 +270,7 @@ export function coverBox(r, modules) {
   const singleField = h('label', { class: 'check-row' }, single, h('span', null, h('strong', null, 'Her tuşu bir kez gönder'),
     h('small', { class: 'muted' }, " Evra normalde her tuşu iki kez gönderir (motor tek basışı kaçırmasın diye). Perde ikinci basışta duruyorsa ya da dururken Durdur'a basınca kendiliğinden hareket ediyorsa açın. Aşağıdaki sinyal testi bunu sizin için bulur.")));
   const test = signalTest(m, openKey, () => keyOf('stop'), (yes) => { single.checked = yes; });
-  const closeKey = () => (reverse.checked ? keyOf('power_on', 'up') : keyOf('power_off', 'down'));
-  const jog = jogBox(m, openKey, closeKey, () => keyOf('stop'), () => single.checked);
+  const jog = jogBox(r, () => reverse.checked, () => single.checked);
   // The motor runs the other way round (its Aç closes it): Aç and Kapat swap.
   const reverse = h('input', { type: 'checkbox', checked: !!r.cover?.reverse });
   const reverseField = h('label', { class: 'check-row' }, reverse, h('span', null, h('strong', null, 'Yönü ters çevir'),
@@ -333,44 +332,36 @@ export function coverBox(r, modules) {
 }
 
 // Move the curtain from Evra, a little or until Durdur, to line it up (before measuring, or
-// before "Konumu düzelt"). Sends the remote's keys straight away: Evra's count doesn't change.
-function jogBox(m, openKey, closeKey, stopKey, once) {
-  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+// before "Konumu düzelt"). Same keys and queue as the curtain itself (rf-cover.js sendKey);
+// Evra's count doesn't change.
+function jogBox(r, reverse, once) {
+  const wait = (ms) => new Promise((res) => setTimeout(res, ms));
   const step = h('select', { class: 'select', 'aria-label': 'Ne kadar gitsin' },
-    h('option', { value: '500' }, 'Biraz (0,5 sn)'), h('option', { value: '2000' }, 'Orta (2 sn)'), h('option', { value: '0' }, "Durdur'a basana kadar"));
+    h('option', { value: '1000' }, 'Biraz (1 sn)'), h('option', { value: '3000' }, 'Orta (3 sn)'), h('option', { value: '0' }, "Durdur'a basana kadar"));
   const say = h('span', { class: 'muted small', role: 'status' });
-  // Like the curtain itself (rf-cover.js): twice, or once for a motor that takes a second press as a new command.
-  const press = async (key) => {
-    for (let i = 0; i < (once() ? 1 : 2); i++) {
-      if (i) await wait(400);
-      await sendCode(m, buttonCode(key));
-    }
-  };
-  const ready = () => {
-    if (m && openKey() && closeKey() && stopKey()) return true;
-    toast('Önce Aç, Kapat ve Durdur tuşlarını öğretin', 'error');
-    return false;
-  };
+  const times = () => (once() ? 1 : 2);
+  const hint = " Perde kıpırdamadıysa: Gelişmiş ayarlar → Sinyal testi.";
   let busy = false;
-  const move = (keyFn, label) => async () => {
-    if (busy || !ready()) return;
+  const move = (dir) => async () => {
+    if (busy) return;
     busy = true;
+    // With "Yönü ters çevir" the remote's Kapat opens it.
+    const key = (dir === 'open') !== reverse() ? 'open' : 'close';
     const ms = Number(step.value);
+    const label = dir === 'open' ? 'Açılıyor…' : 'Kapanıyor…';
     say.textContent = label;
     try {
-      const t0 = Date.now();
-      await press(keyFn());
+      await sendKey(r, key, times());
       if (ms) {
-        await wait(Math.max(0, ms - (Date.now() - t0)));
-        await press(stopKey());
-        say.textContent = '';
+        await wait(ms);
+        await sendKey(r, 'stop', times());
+        say.textContent = `Gönderildi.${hint}`;
       } else say.textContent = `${label} Durdur'a basın.`;
     } catch (e) { say.textContent = ''; toast(`Gönderilemedi: ${e?.message || e}`, 'error'); }
     busy = false;
   };
   const stop = async () => {
-    if (!ready()) return;
-    try { await press(stopKey()); say.textContent = ''; } catch (e) { toast(`Gönderilemedi: ${e?.message || e}`, 'error'); }
+    try { await sendKey(r, 'stop', times()); say.textContent = ''; } catch (e) { toast(`Gönderilemedi: ${e?.message || e}`, 'error'); }
   };
   const b = (iconName, label, fn) => {
     const el = h('button', { class: 'btn small', type: 'button' }, icon(iconName, 14), label);
@@ -380,9 +371,9 @@ function jogBox(m, openKey, closeKey, stopKey, once) {
   return h('div', { class: 'field' }, h('span', null, 'Perdeyi oynat'),
     h('p', { class: 'muted small' }, "Perdeyi buradan istediğiniz yere getirin: ölçmeden önce tam kapalıya, ya da \"Konumu düzelt\"ten önce bir uca. Bu düğmeler Evra'daki yüzdeyi değiştirmez. Motor kendi uç noktasının ötesine gitmez; uçları değiştirmek için \"Gelişmiş ayarlar\" → \"Motorun uç noktaları\"."),
     h('div', { class: 'btn-row jog-row' },
-      b('down', 'Kapat yönüne', move(closeKey, 'Kapanıyor…')),
+      b('down', 'Kapat yönüne', move('close')),
       b('stop', 'Durdur', stop),
-      b('up', 'Aç yönüne', move(openKey, 'Açılıyor…')),
+      b('up', 'Aç yönüne', move('open')),
       step),
     say);
 }

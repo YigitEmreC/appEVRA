@@ -145,6 +145,19 @@ export async function waitFor(test, ms = 15000) {
   return null;
 }
 
+/** Sends one of the curtain's keys ('open', 'close', 'stop') now, through the same queue as the
+ *  curtain itself (script.evra_rf_send), `times` times. Returns once it is queued ("Perdeyi oynat"). */
+export async function sendKey(r, key, times) {
+  const keys = coverKeys(r);
+  if (!keys) throw new Error('Önce Aç, Kapat ve Durdur tuşlarını öğretin');
+  if (!store.get(`script.${SEND}`)) {
+    await store.backend.saveScript(SEND, SEND_CONFIG);
+    if (!await waitFor(() => store.get(`script.${SEND}`))) throw new Error('Home Assistant gönderim betiğini kurmadı');
+  }
+  const k = keys[key];
+  await store.call('script', 'turn_on', `script.${SEND}`, { variables: { blaster: k.target.entity_id, key: k.data, times } });
+}
+
 /**
  * Makes the curtain for remote r: { name, travel (s), areaId }. Returns r.cover to save:
  * { entity, entry, helper, travel }. Closes the curtain at the end so the count starts right.
