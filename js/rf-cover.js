@@ -20,6 +20,7 @@ import { store } from './store.js';
 import { keyAction } from './ir.js';
 
 const SCRIPT = 'evra_rf_cover';
+const SEND = 'evra_rf_send';
 const EMPTY = "{'p': 0, 's': 0, 'd': 0, 't': 0, 'g': 0}";
 
 /** The learned keys that make a curtain: open, close and stop (null when one is missing). Aç / Kapat first. */
@@ -29,10 +30,28 @@ export function coverKeys(r) {
   return keys.open && keys.close && keys.stop ? keys : null;
 }
 
+// Every key goes through script.evra_rf_send, one at a time (queued): one IR/RF module sends
+// one signal at a time, so two curtains told to move together (an automation, a scene) lost
+// the second one's signal (field note: only the left curtain opened).
 // Every key goes twice, 0.4 s apart: these motors miss a single press now and then (their own
 // remote too), and a second open, close or stop does no harm.
-const press = (key) => ({ action: 'remote.send_command', target: { entity_id: '{{ blaster }}' }, data: `{{ ${key} }}` });
-const send = (key) => [press(key), { delay: { milliseconds: 400 } }, press(key)];
+const call = (key, times) => ({ action: `script.${SEND}`, data: { blaster: '{{ blaster }}', key: `{{ ${key} }}`, times } });
+const press = (key) => call(key, 1);
+const send = (key) => [call(key, 2)];
+export const SEND_CONFIG = {
+  alias: 'Evra RF gönder',
+  description: 'Evra: RF/IR modülüne tuşları sırayla gönderir (aynı anda iki sinyal karışmasın). Evra her kurulumda yeniden yazar.',
+  mode: 'queued',
+  max: 50,
+  sequence: [
+    { repeat: { count: '{{ times | int(1) }}', sequence: [
+      { action: 'remote.send_command', target: { entity_id: '{{ blaster }}' }, data: '{{ key }}' },
+      { delay: { milliseconds: 400 } },
+    ] } },
+  ],
+};
+// How long one call to it takes (the 0.4 s after each press).
+const SEND_MS = 400;
 // p: where it is (shown), s: where this move started, d: direction, t: when it started (ms, also
 // the move's token), g: its goal.
 const write = (p, s, d, g) => ({ action: 'input_text.set_value', target: { entity_id: '{{ helper }}' },
@@ -73,17 +92,18 @@ export const SCRIPT_CONFIG = {
     { variables: { dur_ms: '{{ ((goal - cur) | abs / 100 * (travel | float(20)) * 1000 + (1000 if goal in [0, 100] and not (soft | default(false)) else 0)) | int }}' } },
     write('cur', 'cur', 'dir', 'goal'),
     ...send('open_key if dir == 1 else close_key'),
+    { variables: { go_ms: `{{ ${NOW} - ${2 * SEND_MS} }}` } },
     // Every second the shown position follows the curtain, so the app moves with it.
     { repeat: {
-      while: [{ condition: 'template', value_template: `{{ ${NOW} - now_ms < dur_ms - 1000 }}` }],
+      while: [{ condition: 'template', value_template: `{{ ${NOW} - go_ms < dur_ms - 1000 }}` }],
       sequence: [
         { delay: { milliseconds: 1000 } },
         mine,
-        { variables: { step: `{% set p = cur + dir * (${NOW} - now_ms) / 1000 / (travel | float(20)) * 100 %}{{ (([p, goal] | min) if dir > 0 else ([p, goal] | max)) | round(0) | int }}` } },
+        { variables: { step: `{% set p = cur + dir * (${NOW} - go_ms) / 1000 / (travel | float(20)) * 100 %}{{ (([p, goal] | min) if dir > 0 else ([p, goal] | max)) | round(0) | int }}` } },
         write('step', 'cur', 'dir', 'goal'),
       ],
     } },
-    { delay: { milliseconds: `{{ [0, dur_ms - (${NOW} - now_ms)] | max }}` } },
+    { delay: { milliseconds: `{{ [0, dur_ms - (${NOW} - go_ms)] | max }}` } },
     // A newer move or a stop took over meanwhile: it owns the count now.
     mine,
     write('goal', 'goal', 0, 'goal'),
@@ -126,6 +146,7 @@ export async function createCover(r, { name, travel, areaId, soft = false, rever
   const keys = coverKeys(r);
   if (!keys) throw new Error('Önce Aç, Kapat ve Durdur tuşlarını öğretin');
   const b = store.backend;
+  await b.saveScript(SEND, SEND_CONFIG);
   await b.saveScript(SCRIPT, SCRIPT_CONFIG);
   const item = await b.createHelper('input_text', { name: `Evra perde ${name}`, min: 0, max: 255, mode: 'text', icon: 'mdi:curtains' });
   const helper = `input_text.${item.id}`;
@@ -154,6 +175,7 @@ export async function updateCover(r, travel, soft = false, reverse = false) {
   const keys = coverKeys(r);
   if (!keys) throw new Error('Aç, Kapat ve Durdur tuşları öğretilmiş olmalı');
   const b = store.backend;
+  await b.saveScript(SEND, SEND_CONFIG);
   await b.saveScript(SCRIPT, SCRIPT_CONFIG);
   const flow = await b.optionsFlowStart(r.cover.entry);
   // The options form has fewer fields than the first setup (no device_class): Home Assistant
