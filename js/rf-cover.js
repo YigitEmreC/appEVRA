@@ -31,16 +31,18 @@ export function coverKeys(r) {
 
 // Every key goes twice, 0.4 s apart: these motors miss a single press now and then (their own
 // remote too), and a second open, close or stop does no harm.
-const send = (key) => {
-  const one = { action: 'remote.send_command', target: { entity_id: '{{ blaster }}' }, data: `{{ ${key} }}` };
-  return [one, { delay: { milliseconds: 400 } }, one];
-};
+const press = (key) => ({ action: 'remote.send_command', target: { entity_id: '{{ blaster }}' }, data: `{{ ${key} }}` });
+const send = (key) => [press(key), { delay: { milliseconds: 400 } }, press(key)];
 // p: where it is (shown), s: where this move started, d: direction, t: when it started (ms, also
 // the move's token), g: its goal.
 const write = (p, s, d, g) => ({ action: 'input_text.set_value', target: { entity_id: '{{ helper }}' },
   data: { value: `evra {{ {'p': ${p}, 's': ${s}, 'd': ${d}, 't': now_ms, 'g': ${g}} | to_json }}` } });
 const NOW = '((as_timestamp(now()) * 1000) | int)';
 const mine = { condition: 'template', value_template: "{% set s = states(helper) %}{{ s.startswith('evra {') and (s[5:] | from_json).t == now_ms }}" };
+// Stop: twice as above, and once more 1.2 s later. Field note: a motor sometimes took the two quick
+// presses as one and kept going, until a later press. The late one goes only if no newer move took
+// over meanwhile (it would stop that one), so the count must be written before (mine stays true).
+const stopNow = [...send('stop_key'), { delay: { milliseconds: 1200 } }, { if: [mine], then: [press('stop_key')] }];
 
 // Variables: to (0–100 or 'stop'), helper, travel (s), blaster, open_key, close_key, stop_key,
 // soft: stop at the ends too (a software limit, for a motor whose own limit is wrong, e.g. it runs
@@ -63,7 +65,7 @@ export const SCRIPT_CONFIG = {
         + '{{ ([0, [100, p] | min] | max) | round(0) | int }}',
     } },
     { if: [{ condition: 'template', value_template: "{{ to == 'stop' }}" }],
-      then: [write('cur', 'cur', 0, 'cur'), ...send('stop_key'), { stop: 'stopped' }] },
+      then: [write('cur', 'cur', 0, 'cur'), ...stopNow, { stop: 'stopped' }] },
     { variables: { goal: '{{ [0, [100, to | int(0)] | min] | max }}' } },
     // At an end already: send it anyway, the motor stops at its limit and the count is right again.
     { variables: { dir: '{% if goal > cur %}1{% elif goal < cur %}-1{% elif goal == 100 %}1{% elif goal == 0 %}-1{% else %}0{% endif %}' } },
@@ -84,8 +86,8 @@ export const SCRIPT_CONFIG = {
     { delay: { milliseconds: `{{ [0, dur_ms - (${NOW} - now_ms)] | max }}` } },
     // A newer move or a stop took over meanwhile: it owns the count now.
     mine,
-    { if: [{ condition: 'template', value_template: '{{ goal not in [0, 100] or (soft | default(false)) }}' }], then: send('stop_key') },
     write('goal', 'goal', 0, 'goal'),
+    { if: [{ condition: 'template', value_template: '{{ goal not in [0, 100] or (soft | default(false)) }}' }], then: stopNow },
   ],
 };
 

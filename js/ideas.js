@@ -542,7 +542,11 @@ export const IDEAS = [
         then: [act(e, `${dir}_cover`)],
       }));
       return { alias: `Perdeler birlikte${inRoom(x)}`, mode: 'single',
-        triggers: [{ ...when(x.coverPair, 'opening'), id: 'open' }, { ...when(x.coverPair, 'closing'), id: 'close' }], conditions: [],
+        // Some curtains (Tuya cloud) never report opening / closing, only jump from closed to open
+        // or back: those jumps start the others too. Only from the other end, so an RF curtain
+        // settling (opening → open) doesn't count twice.
+        triggers: [{ ...when(x.coverPair, 'opening'), id: 'open' }, { ...when(x.coverPair, 'open'), from: 'closed', id: 'open' },
+          { ...when(x.coverPair, 'closing'), id: 'close' }, { ...when(x.coverPair, 'closed'), from: 'open', id: 'close' }], conditions: [],
         actions: [{ choose: [
           { conditions: [{ condition: 'trigger', id: 'open' }], sequence: others('open') },
           { conditions: [{ condition: 'trigger', id: 'close' }], sequence: others('close') },
@@ -558,7 +562,7 @@ export const IDEAS = [
       actions: [{ choose: [
         { conditions: [{ condition: 'trigger', id: 'half' }], sequence: x.coverPair.map((c) => act(c, 'set_cover_position', { position: 30 })) },
         { conditions: [{ condition: 'trigger', id: 'full' }], sequence: x.coverPair.map((c) => act(c, 'open_cover')) },
-      ] }] }),
+      ], default: x.coverPair.map((c) => act(c, 'open_cover')) }] }), // run by hand ("Şimdi çalıştır"): no trigger id
   },
   {
     id: 'curtains-noon', category: 'Comfort', icon: 'curtain', needs: ['coverPair'],
@@ -569,7 +573,7 @@ export const IDEAS = [
       actions: [{ choose: [
         { conditions: [{ condition: 'trigger', id: 'half' }], sequence: x.coverPair.map((c) => act(c, 'set_cover_position', { position: 50 })) },
         { conditions: [{ condition: 'trigger', id: 'open' }], sequence: x.coverPair.map((c) => act(c, 'open_cover')) },
-      ] }] }),
+      ], default: x.coverPair.map((c) => act(c, 'set_cover_position', { position: 50 })) }] }), // run by hand: half
   },
 
   // ---- safety
