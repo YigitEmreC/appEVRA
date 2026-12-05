@@ -91,11 +91,31 @@ function deviceRow(d) {
     icon('right', 16));
 }
 
+// A curtain group's curtains (js/cover-group.js), as devices.
+function groupMembers(g) {
+  const members = store.get(g.id.slice(2))?.attributes?.entity_id || [];
+  return members.map((id) => store.devices.get(store.entities.get(id)?.device_id)).filter(Boolean);
+}
+
+// A curtain group's row with an arrow that opens its curtains underneath; `open` keeps it open across redraws.
+function groupRow(g, kids, open) {
+  const sub = h('div', { class: 'list-sub', hidden: !open.has(g.id) }, kids.map(deviceRow));
+  const btn = h('button', { class: 'row-toggle', type: 'button', 'aria-expanded': String(open.has(g.id)), 'aria-label': `${deviceName(g)}: perdeleri göster` }, icon('down', 18));
+  btn.addEventListener('click', () => {
+    const show = sub.hidden;
+    sub.hidden = !show;
+    btn.setAttribute('aria-expanded', String(show));
+    if (show) open.add(g.id); else open.delete(g.id);
+  });
+  return h('div', { class: 'list-row-group' }, h('div', { class: 'list-row-head' }, deviceRow(g), btn), sub);
+}
+
 // ---- list and rooms -------------------------------------------------------------------
 
 function renderList(root, cleanup, initialTab) {
   let tab = initialTab;
   let query = '';
+  const open = new Set(); // curtain groups opened in the list
   const tabs = h('div', { class: 'segmented', role: 'tablist' });
   const body = h('div', { class: 'devices-body' });
   const search = h('input', { class: 'input search', type: 'search', placeholder: 'Cihaz ara', 'aria-label': 'Cihaz ara' });
@@ -115,7 +135,14 @@ function renderList(root, cleanup, initialTab) {
   }
 
   function devicesPanel() {
-    const devs = [...userDevices(), ...coverGroups().map((g) => g.device)].filter((d) => !query || fold(`${deviceName(d)} ${d.model} ${productForDevice(d)?.name || ''}`).includes(query));
+    const match = (d) => !query || fold(`${deviceName(d)} ${d.model} ${productForDevice(d)?.name || ''}`).includes(query);
+    // A grouped curtain shows only under its group's row, not on its own.
+    const kids = new Map(coverGroups().map((g) => [g.device.id, groupMembers(g.device)]));
+    const grouped = new Set([...kids.values()].flat().map((d) => d.id));
+    const shown = (g) => (query && !match(g) ? kids.get(g.id).filter(match) : kids.get(g.id));
+    const devs = [...userDevices().filter((d) => !grouped.has(d.id) && match(d)),
+      ...coverGroups().map((g) => g.device).filter((g) => match(g) || kids.get(g.id).some(match))];
+    const row = (d) => (d.group ? groupRow(d, shown(d), query ? new Set([d.id]) : open) : deviceRow(d));
     if (!devs.length) {
       return h('div', { class: 'empty' }, icon('devices', 28), h('p', null, query ? 'Eşleşen cihaz yok.' : 'Henüz cihaz yok.'),
         h('a', { class: 'btn primary', href: '#/devices/add' }, icon('plus', 16), 'Cihaz ekle'));
@@ -125,7 +152,7 @@ function renderList(root, cleanup, initialTab) {
     if (loose.length) groups.push({ name: 'Odası olmayanlar', list: loose });
     return h('div', { class: 'list-groups' }, groups.map((g) => h('section', { class: 'list-group' },
       h('h3', { class: 'group-title' }, g.name, h('span', { class: 'muted' }, ` · ${g.list.length}`)),
-      h('div', { class: 'list' }, g.list.map(deviceRow)))));
+      h('div', { class: 'list' }, g.list.map(row)))));
   }
 
   // Rooms as squares, each with its sensors' icons and readings, plus a square to add one.
@@ -334,8 +361,7 @@ function coverGroupCard(d) {
   if (store.backend?.mode !== 'live') return null;
   const coverOf = (dev) => deviceEntities(dev.id).find((e) => e.entity_id.startsWith('cover.'))?.entity_id;
   if (d.group) {
-    const members = store.get(d.id.slice(2))?.attributes?.entity_id || [];
-    const devs = members.map((id) => store.devices.get(store.entities.get(id)?.device_id)).filter(Boolean);
+    const devs = groupMembers(d);
     const undo = h('button', { class: 'btn small danger', type: 'button' }, icon('trash', 14), 'Grubu çöz');
     undo.addEventListener('click', async () => {
       if (!confirm('Grup çözülsün mü? Perdeler ayrı ayrı cihaz olarak kalır.')) return;

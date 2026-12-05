@@ -252,6 +252,17 @@ export function coverBox(r, modules) {
   const how = h('p', { class: 'muted small' }, 'Ölçmek için perde tam kapalıyken "Ölç"e basın; perde açılır. Tam açılınca "Tam açıldı"ya basın.');
   // A software limit: Evra stops it at the ends too, for a motor that runs too far (rf-cover.js soft).
   const soft = h('input', { type: 'checkbox', checked: !!r.cover?.soft });
+  // The motor's own end points live in the motor (set over Bluetooth); Evra only sends the remote's keys.
+  const limits = h('details', { class: 'rf-test' }, h('summary', null, 'Motorun uç noktalarını ayarlama (Şımart uygulaması)'),
+    h('p', { class: 'muted small' }, "Perdenin tam açık ve tam kapalı yerini motor kendisi bilir; Evra ve kumanda yalnızca Aç, Kapat ve Durdur gönderir, motor kendi ucunda durur. Uçlar motora Evra'dan yazılamaz, telefondan Şımart uygulamasıyla bir kez ayarlanır:"),
+    h('ol', { class: 'muted small steps' },
+      h('li', null, "Telefonun Bluetooth'unu açın, perdenin yanında (birkaç metre içinde) Şımart uygulamasını açıp perdeyi seçin."),
+      h('li', null, "Ayarlar (sağ üstteki kalem ya da ⋯) → limit ayarı. Uygulamanın sürümüne göre adı \"Limit\", \"Sınır ayarı\", \"Stroke\" ya da \"Kalibrasyon\" olabilir."),
+      h('li', null, "Perdeyi uygulamadaki oklarla tam açık olmasını istediğiniz yere götürün → açık ucu kaydedin."),
+      h('li', null, "Perdeyi tam kapalı olmasını istediğiniz yere götürün → kapalı ucu kaydedin. Aynı rayda iki perde varsa ortada birbirine değmeden 2–3 cm kalsın."),
+      h('li', null, "Kendi kumandasıyla tam açıp kapatın: perde yeni uçlarda kendiliğinden durmalı."),
+      h('li', null, "Evra'da: \"Uçlarda da Evra durdursun\"u kapatın, tam açılma süresini yeniden ölçün, Ayarları kaydet ve perdeye bir kez Kapat'a basın (yüzde sıfırlanır).")),
+    h('p', { class: 'muted small' }, "Uygulamada motorun yönünü değiştirdiyseniz Aç ile Kapat yer değiştirir: Evra'da \"Yönü ters çevir\"i buna göre ayarlayın."));
   const softField = h('label', { class: 'check-row' }, soft, h('span', null, h('strong', null, 'Uçlarda da Evra durdursun'),
     h('small', { class: 'muted' }, " Perde fazla gidiyorsa (ör. aynı raydaki diğer perdeyi itiyorsa) açın ve süreyi, perdenin durmasını istediğiniz noktaya kadar ölçün. Açıkken tam açma ve kapamada da süre dolunca Durdur gider; perde zaten uçtayken Aç/Kapat bir şey yapmaz. Yüzde kayarsa \"Konumu düzelt\"i kullanın. Asıl çözüm motorun uç noktalarını Şımart uygulamasından ayarlamaktır.")));
   // Some motors take a second press as a new command (rf-cover.js single): every key once then.
@@ -291,7 +302,7 @@ export function coverBox(r, modules) {
       h('p', { class: 'muted small' }, "Evra'daki yüzde perdenin gerçek yerini göstermiyorsa: perdeyi kendi kumandasıyla bir uca götürün, sonra buradan söyleyin. Perde hareket etmez."),
       h('div', { class: 'btn-row' }, fix(0, 'Perde şu an tam kapalı'), fix(100, 'Perde şu an tam açık')));
     box.append(h('p', { class: 'muted small' }, `Bu kumanda Cihazlar'da "${store.get(linked.entity)?.attributes?.friendly_name || remoteName(r)}" perdesi olarak görünür: Aç, Durdur, Kapat ve yüzde ayarı. Konum süreden hesaplanır; perdeyi elle ya da kendi kumandasıyla oynatırsanız bir sonraki tam açılış ya da kapanışta düzelir.`),
-      timeField, how, reverseField, softField, singleField, test, fixRow, h('div', { class: 'btn-row' }, save, h('span', { class: 'sep' }), drop));
+      timeField, how, reverseField, softField, singleField, test, limits, fixRow, h('div', { class: 'btn-row' }, save, h('span', { class: 'sep' }), drop));
     return box;
   }
   const deviceArea = store.devices.get(r.module)?.area_id || '';
@@ -309,7 +320,7 @@ export function coverBox(r, modules) {
   box.append(
     h('p', { class: 'muted small' }, "Perde motorunun kumandasıysa: Cihazlar'da ve odasında gerçek bir perde gibi görünür (Aç, Durdur, Kapat ve yüzde ayarı); sahnelerde, otomasyonlarda ve EvrAI'de kullanılır. Konum, tam açılma süresinden hesaplanır."),
     keys ? null : h('p', { class: 'hint warn' }, icon('alert', 16), 'Önce "Tuşları öğret ve düzelt"ten Aç, Kapat ve Durdur tuşlarını öğretin.'),
-    timeField, how, reverseField, softField, singleField, test,
+    timeField, how, reverseField, softField, singleField, test, limits,
     h('label', { class: 'field' }, h('span', null, 'Oda'), room),
     h('div', { class: 'btn-row' }, make));
   return box;

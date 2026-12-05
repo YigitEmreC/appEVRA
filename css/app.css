@@ -3168,5 +3168,17 @@ button.support-opt { font: inherit; text-align: left; cursor: pointer; width: 10
 .rf-test summary { cursor: pointer; font-weight: 650; }
 .rf-test[open] summary { margin-bottom: 8px; }
 .rf-test .btn-row { flex-wrap: wrap; }
+.rf-test .steps { margin: 6px 0; padding-left: 20px; display: grid; gap: 4px; }
 .group-pick { display: grid; gap: 6px; }
 .group-pick .check-row { display: flex; gap: 10px; align-items: center; }
+.list-row-group { border-top: 1px solid var(--line); }
+.list-row-group:first-child { border-top: 0; }
+.list-row-head { display: flex; align-items: stretch; }
+.list-row-head > .list-row { flex: 1; min-width: 0; border-top: 0; }
+.row-toggle { flex: none; width: 52px; border: 0; border-left: 1px solid var(--line); background: none; color: var(--muted); cursor: pointer; display: grid; place-items: center; }
+.row-toggle:hover { background: var(--card-2); color: var(--text); }
+.row-toggle .icon { transition: transform 0.2s; }
+.row-toggle[aria-expanded="true"] .icon { transform: rotate(180deg); }
+.list-sub { background: var(--card-2); }
+.list-sub[hidden] { display: none; }
+.list-sub .list-row { padding-left: 34px; }
