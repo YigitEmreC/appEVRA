@@ -257,7 +257,7 @@ export function coverBox(r, modules) {
   // The motor runs the other way round (its Aç closes it): Aç and Kapat swap.
   const reverse = h('input', { type: 'checkbox', checked: !!r.cover?.reverse });
   const reverseField = h('label', { class: 'check-row' }, reverse, h('span', null, h('strong', null, 'Yönü ters çevir'),
-    h('small', { class: 'muted' }, " Aç'a basınca perde kapanıyorsa açın: Aç ile Kapat yer değiştirir. Değiştirdikten sonra bir kez Kapat'a basıp bitmesini bekleyin, konum düzelir.")));
+    h('small', { class: 'muted' }, " Aç'a basınca perde kapanıyorsa açın: Aç ile Kapat yer değiştirir; konum çubuğu da kendiliğinden çevrilir.")));
   const box = h('div', { class: 'rf-cover' }, h('strong', null, icon('curtain', 16), ' Perde olarak kullan'));
   if (linked) {
     const save = h('button', { class: 'btn small primary', type: 'button' }, icon('check', 14), 'Ayarları kaydet');

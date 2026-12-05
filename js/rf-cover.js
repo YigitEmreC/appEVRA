@@ -154,8 +154,23 @@ export async function updateCover(r, travel, soft = false, reverse = false) {
   const b = store.backend;
   await b.saveScript(SCRIPT, SCRIPT_CONFIG);
   const flow = await b.optionsFlowStart(r.cover.entry);
-  const done = await b.optionsFlowSubmit(flow.flow_id, coverFields(r.cover.helper, travel, keys, soft, reverse));
-  if (done.type !== 'create_entry') { b.optionsFlowAbort(flow.flow_id); throw new Error('Home Assistant ayarları kaydetmedi'); }
+  // The options form has fewer fields than the first setup (no device_class): Home Assistant
+  // answers 400 "extra keys not allowed" to any other, so send only what the form asks for.
+  const fields = coverFields(r.cover.helper, travel, keys, soft, reverse);
+  const names = new Set((flow.data_schema || []).map((f) => f.name));
+  const data = names.size ? Object.fromEntries(Object.entries(fields).filter(([k]) => names.has(k))) : fields;
+  let done;
+  try { done = await b.optionsFlowSubmit(flow.flow_id, data); } catch (e) { b.optionsFlowAbort(flow.flow_id); throw new Error(`Home Assistant ayarları kaydetmedi: ${e.message}`); }
+  if (done.type !== 'create_entry') { b.optionsFlowAbort(flow.flow_id); throw new Error(`Home Assistant ayarları kaydetmedi${done.errors ? `: ${Object.values(done.errors).join(', ')}` : ''}`); }
+  // Direction swapped: the count was kept the other way round, so 30 % is 70 % now. Flip it, so the
+  // slider shows where the curtain really is without a full close first.
+  if (!!r.cover.reverse !== !!reverse) {
+    const s = store.get(r.cover.helper)?.state || '';
+    let p = 0;
+    try { p = Number(JSON.parse(s.slice(5)).p) || 0; } catch { /* no count yet: 0 */ }
+    const q = Math.round(100 - Math.min(100, Math.max(0, p)));
+    await store.call('input_text', 'set_value', r.cover.helper, { value: `evra ${JSON.stringify({ p: q, s: q, d: 0, t: 0, g: q })}` });
+  }
   return { ...r.cover, travel, soft, reverse };
 }
 
