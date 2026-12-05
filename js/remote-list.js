@@ -22,6 +22,12 @@ export const builtinAvailable = (r) => r.kind !== 'builtin' || !!store.get(HOME[
 export const builtinModule = (r) => store.entities.get(HOME[r.builtin]?.buttons?.power || '')?.device_id || null;
 export const remoteName = (r) => r.name || (r.kind === 'builtin' ? HOME[r.builtin]?.name : '') || 'Kumanda';
 
+/** The window sensors a curtain (or a curtain group's curtains) waits for (rf-cover.js window). */
+export function coverWindows(id) {
+  const members = store.get(id)?.attributes?.entity_id || [id];
+  return [...new Set(remotes().map((r) => r.cover).filter((c) => c?.window && members.includes(c.entity)).map((c) => c.window))];
+}
+
 export function remotes() {
   const v = cachedData('remotes');
   return Array.isArray(v?.list) ? v.list : BUILTINS.map(clone);

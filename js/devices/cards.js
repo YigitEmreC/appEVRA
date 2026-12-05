@@ -8,6 +8,7 @@ import { store, ensurePower, setTracker, deviceEntities, deviceName } from '../s
 import { h, num, numVal, dec, relTime, isOn, isAvailable, lightCss, cssLuminance, hexToHs, loadSettings, isDev } from '../util.js';
 import { icon } from '../icons.js';
 import { toggle, slider, irButton, deviceCard, sparkline } from '../components.js';
+import { coverWindows, onRemotes } from '../remote-list.js';
 
 // Evra palette: Kawaii Sky Blue #9AAFDD, Splashy Blue #9ED5FD, Pastel Denim #B3C6EA,
 // Gentle Blue #B8CBE4, St. Louis #CFDBE7 / #CDD7F0, Sea Wash Green #B3C6B3,
@@ -256,6 +257,11 @@ function relayCard({ device, ids, cleanup, title, iconName }) {
 function coverCard({ device, ids, cleanup, title, iconName }) {
   const id = pick(ids, (i) => domainOf(i) === 'cover');
   const btn = (svc, ico, label) => h('button', { class: 'ir-btn', type: 'button', 'aria-label': label, title: label, onclick: () => store.call('cover', svc, id) }, icon(ico, 20), h('span', { class: 'ir-text' }, label));
+  // A window sensor linked in the curtain's settings: while it's open the curtain doesn't move.
+  let windows = coverWindows(id);
+  const windowOpen = () => windows.some((w) => store.get(w)?.state === 'on');
+  const openBtn = btn('open_cover', 'up', 'Aç');
+  const closeBtn = btn('close_cover', 'down', 'Kapat');
   let goal = null; // where a move set here is going, for the status line
   let wasMoving = false;
   const pos = slider({ label: 'Konum', min: 0, max: 100, onCommit: (v) => {
@@ -265,21 +271,29 @@ function coverCard({ device, ids, cleanup, title, iconName }) {
     store.call('cover', 'set_cover_position', id, { position: v });
   } });
   const c = deviceCard({ title, iconName, tone: TONES.cover },
-    h('div', { class: 'cover-row' }, btn('open_cover', 'up', 'Aç'), btn('stop_cover', 'stop', 'Durdur'), btn('close_cover', 'down', 'Kapat')),
+    h('div', { class: 'cover-row' }, openBtn, btn('stop_cover', 'stop', 'Durdur'), closeBtn),
     pos, footer(device, ids, cleanup));
-  cleanup.push(store.watch(id, (s) => {
+  const update = (s) => {
     const p = s?.attributes?.current_position;
     const moving = s?.state === 'opening' || s?.state === 'closing';
+    const blocked = windowOpen();
+    openBtn.disabled = closeBtn.disabled = blocked;
     // Moving: the position comes about once a second, glide over that second; settled: a short glide.
-    pos.glide(p ?? null, moving ? 1000 : 350, !isAvailable(s));
+    pos.glide(p ?? null, moving ? 1000 : 350, !isAvailable(s) || blocked);
     pos.hidden = p == null;
     if (!moving && wasMoving) goal = null;
     wasMoving = moving;
     const to = goal != null ? ` → %${goal}` : '';
     const text = !isAvailable(s) ? 'Ulaşılamıyor' : s.state === 'opening' ? `Açılıyor…${to}` : s.state === 'closing' ? `Kapanıyor…${to}`
       : s.state === 'closed' ? 'Kapalı' : p != null ? `Açık · %${p}` : 'Açık';
+    if (blocked && isAvailable(s)) { c.setState(`${text} · Pencere açık, perde çalışmaz`, s.state !== 'closed'); return; }
     c.setState(text, isAvailable(s) && s.state !== 'closed');
-  }));
+  };
+  // Watch the curtain and its window sensors; a sensor linked later (on the remotes list) joins in.
+  let off = () => {};
+  const follow = () => { off(); windows = coverWindows(id); off = store.watch([id, ...windows], update); };
+  follow();
+  cleanup.push(onRemotes(follow), () => off());
   return c;
 }
 

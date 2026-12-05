@@ -316,7 +316,7 @@ for (const p of PRODUCTS) {
 const CORRECTED = {
   curtain: {
     catalogueModel: 'Şımart akıllı perde motoru (Bluetooth + 433 MHz kumanda)',
-    features: ['Ray ve motor birlikte', 'Kendi kumandasıyla da çalışır', 'Saat, sahne ve otomasyon desteği', 'Aynı penceredeki perdeler tek cihaz olarak bağlanabilir'],
+    features: ['Ray ve motor birlikte', 'Kendi kumandasıyla da çalışır', 'Saat, sahne ve otomasyon desteği', 'Aynı penceredeki perdeler tek cihaz olarak bağlanabilir', 'Pencere sensörüyle: pencere açıkken çalışmaz'],
     setup: [
       'Pencere genişliği ölçülür, uygun uzunlukta ray hazırlanır.',
       'Teknisyen rayı monte eder, motoru takar, perdeyi asar; motor kendi kumandasıyla eşleştirilir (iki motorda her biri kumandanın ayrı kanalına).',
@@ -327,6 +327,7 @@ const CORRECTED = {
       { problem: "Evra'dan basınca perde hiç tepki vermiyor", solution: "Önce motorun kendi kumandasıyla deneyin. Kumandayla da çalışmıyorsa motorun elektriğini kontrol edin. Kumandayla çalışıyorsa IR + RF modülü prizde ve ışığı yanıyor mu bakın; modülü perdeye yaklaştırın (arada kalın duvar olmasın), gerekirse tuşları yeniden öğretin (Kumandalar → Tuşları öğret ve düzelt)." },
       { problem: 'Bazen hiç, bazen tek, bazen iki perde birden çalışıyor', solution: "Perde ayarları → Sinyal testi'ni yapın (1 dakika). Motor ikinci basışı yeni komut sayıyorsa Evra her tuşu bir kez gönderecek şekilde ayarlanır; sonra Ayarları kaydet. Test \"hiç kıpırdamadı\" derse sinyal zayıftır: IR + RF modülünü perdeye yaklaştırın ve tuşları yeniden öğretin. İki perdeyi cihaz sayfasından tek cihaz olarak bağlayın; birlikte çalışırlar (eski \"Perdeler birlikte\" otomasyonu kendiliğinden silinir)." },
       { problem: "Kapat'a her basışta perde biraz daha uca gidiyor, konum kayıyor", solution: "\"Uçlarda da Evra durdursun\" açıkken zaten kapalı perdeye Kapat her seferinde yaklaşık 1 saniye daha itiyordu (v124 ve öncesi). Uygulamayı güncelleyin ve Perde ayarları → Ayarları kaydet. Perdeyi kendi kumandasıyla uca getirip Konumu düzelt → Perde şu an tam kapalı'ya basın. Asıl çözüm: motorun uç noktalarını Smart Life uygulamasından ayarlayıp bu seçeneği kapatmak." },
+      { problem: "Aç'a basınca hiç kıpırdamıyor, \"Pencere açık\" yazıyor", solution: "Perdeye pencere sensörü bağlı: pencere açıkken perde çalışmaz (Durdur hariç). Pencereyi kapatın. Kapalı olduğu hâlde açık görünüyorsa sensörün mıknatısını hizalayın ya da pilini değiştirin. İstemiyorsanız cihaz sayfası → Pencere açıkken çalışmasın → Bağlı değil." },
       { problem: 'Komutu bazen duymuyor', solution: 'Evra her tuşu iki kez gönderir. Hâlâ kaçırıyorsa IR + RF modülünü perdeye yaklaştırın.' },
       { problem: "Doğru yere gelince durmuyor, ancak ikinci Durdur'la duruyor", solution: "Evra Durdur'u iki kez, 1,2 saniye sonra bir kez daha gönderir. Uygulama güncellendikten sonra perdenin sayfasında Perde ayarları → Ayarları kaydet'e bir kez basın." },
       { problem: "Aç'a basınca perde kapanıyor", solution: 'Perde ayarları → Yönü ters çevir → Ayarları kaydet. Aç ile Kapat yer değiştirir, konum da çevrilir.' },

@@ -11,7 +11,8 @@ import { deviceCardFor, kindIcon } from '../devices/cards.js';
 import { roomBadges, roomEntities, roomIcon, roomDevices, floorList, roomsByFloor, addFloor } from '../rooms.js';
 import { ambianceCard } from '../ambiance.js';
 import { coverBox } from './remotes.js';
-import { remotes, loadRemotes, onRemotes } from '../remote-list.js';
+import { remotes, loadRemotes, onRemotes, saveRemote } from '../remote-list.js';
+import { updateCover } from '../rf-cover.js';
 import { irModules } from '../ir.js';
 import { whenConnected } from '../appdata.js';
 
@@ -355,6 +356,45 @@ function rfCoverSettings(d, local) {
   return box;
 }
 
+// A window sensor for an RF curtain, or for every curtain of a group: while the window is open the
+// curtain doesn't move (rf-cover.js window; in the curtain itself, not an automation).
+function windowCard(d) {
+  if (store.backend?.mode !== 'live') return null;
+  const cover = d.group ? d.id.slice(2) : deviceEntities(d.id).find((e) => e.entity_id.startsWith('cover.'))?.entity_id;
+  if (!cover) return null;
+  const members = store.get(cover)?.attributes?.entity_id || [cover];
+  const rs = remotes().filter((r) => r.cover && members.includes(r.cover.entity));
+  if (!rs.length) return null; // shortcut: RF curtains only (their script waits for it); others would need an automation
+  const sensors = store.all('binary_sensor').filter((s) => ['window', 'door', 'opening', 'garage_door'].includes(s.attributes?.device_class));
+  const area = d.area_id;
+  sensors.sort((a, b) => (entityAreaOf(b) === area) - (entityAreaOf(a) === area) || String(a.attributes.friendly_name).localeCompare(String(b.attributes.friendly_name)));
+  const now = rs[0].cover.window || '';
+  const pick = h('select', { class: 'select', 'aria-label': 'Pencere sensörü' },
+    h('option', { value: '' }, 'Bağlı değil'),
+    sensors.map((s) => h('option', { value: s.entity_id, selected: s.entity_id === now },
+      `${s.attributes.friendly_name || s.entity_id}${entityAreaOf(s) ? ` · ${areaName(entityAreaOf(s))}` : ''}`)));
+  pick.addEventListener('change', async () => {
+    pick.disabled = true;
+    try {
+      for (const r of rs) await saveRemote({ ...r, cover: await updateCover(r, r.cover.travel, r.cover.soft, r.cover.reverse, r.cover.single, pick.value) });
+      toast(pick.value ? 'Pencere bağlandı: pencere açıkken perde çalışmaz' : 'Pencere sensörü kaldırıldı');
+    } catch (e) { toast(`Kaydedilemedi: ${e.message}`, 'error'); pick.value = now; }
+    pick.disabled = false;
+  });
+  return card({ title: 'Pencere açıkken çalışmasın', iconName: 'window' },
+    h('p', { class: 'muted small' }, d.group
+      ? 'Pencerenin sensörünü seçin: pencere açıkken gruptaki perdeler hareket etmez, hareket ederken pencere açılırsa durur. Durdur her zaman çalışır.'
+      : 'Pencerenin sensörünü seçin: pencere açıkken perde hareket etmez, hareket ederken pencere açılırsa durur. Durdur her zaman çalışır.'),
+    sensors.length ? h('label', { class: 'field' }, h('span', null, 'Pencere sensörü'), pick)
+      : h('p', { class: 'hint' }, "Evra'da henüz kapı / pencere sensörü yok. Ekleyince burada seçilir."),
+    h('p', { class: 'muted small' }, 'Sahneler, otomasyonlar ve EvrAI de buna uyar; perdenin kendi kumandası uymaz.'));
+}
+
+function entityAreaOf(s) {
+  const e = store.entities.get(s.entity_id);
+  return e?.area_id || store.devices.get(e?.device_id)?.area_id || null;
+}
+
 // Curtains on one window as one device (js/cover-group.js). On a group: its curtains and "undo".
 // On a curtain: its group, or a form to link it with the others on the window.
 function coverGroupCard(d, local) {
@@ -456,13 +496,14 @@ function renderDetail(root, cleanup, deviceId) {
     const own = deviceSettings(d, local);
     const rfBox = d.virtual && !d.group ? rfCoverSettings(d, local) : null;
     const groupBox = coverGroupCard(d, local);
+    const windowBox = windowCard(d);
     root.replaceChildren(
       backLink('#/devices', 'Cihazlar'),
       h('header', { class: 'detail-head' },
         h('span', { class: 'detail-icon' }, icon(kindIcon(d), 26)),
         h('div', null, h('h2', null, deviceName(d)), h('p', { class: 'muted' }, productLine(p, d, true)))),
       h('div', { class: 'detail-grid' },
-        h('div', { class: 'detail-main' }, deviceCardFor(d, local), own ? card({ title: 'Cihaz ayarları', iconName: 'gear' }, own) : null, groupBox, rfBox),
+        h('div', { class: 'detail-main' }, deviceCardFor(d, local), own ? card({ title: 'Cihaz ayarları', iconName: 'gear' }, own) : null, windowBox, groupBox, rfBox),
         h('div', { class: 'detail-side' },
           connectionCard(d, local),
           card({ title: 'Ayarlar', iconName: 'gear' },
