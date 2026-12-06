@@ -694,6 +694,7 @@ export function createLiveBackend(hassUrl) {
         running: addon?.state === 'started',
         entry: Boolean(entry),
         protection: find(/protection/, 'switch'),
+        safeSearch: find(/safe_?search/, 'switch'),
         blocked: find(/blocked(?!_ratio|_percentage)|ads_blocked/, 'sensor'),
         ratio: find(/ratio|percentage/, 'sensor'),
         queries: find(/dns_queries(?!_blocked)/, 'sensor'),

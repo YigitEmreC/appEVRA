@@ -14,6 +14,9 @@ import { websiteOrigin } from '../account.js';
 // list is an address on the Evra website with the sites in it (webEVRA lib/adblock-allow.js),
 // added and removed with Home Assistant's AdGuard actions. Kept with the home (js/appdata.js).
 const ALLOW_KEY = 'adblockAllow';
+// AdGuard's safe search (YouTube restricted mode, filtered Google/Bing): off unless the home turns it on.
+// Set once when the key is missing, so a home that had it on by accident gets it off.
+const SAFE_KEY = 'adblockSafeSearch';
 const cleanSite = (v) => String(v || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/^www\./, '');
 const isSite = (v) => /^(?!-)[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63})+$/.test(v);
 async function applyAllow(sites) {
@@ -97,10 +100,22 @@ export function adblockCard(cleanup) {
       if (!v || v.v !== 2) applyAllow(v?.sites || []).catch(() => { /* tried again next time */ });
     }).catch(() => {});
     paintAllow();
+    const safe = st.safeSearch && store.get(st.safeSearch) ? toggle('Güvenli arama', async (on) => {
+      await store.call('switch', on ? 'turn_on' : 'turn_off', st.safeSearch); // shows its own error, the switch flips back
+      saveData(SAFE_KEY, { on }).catch(() => {});
+      toast(on ? 'Güvenli arama açık: YouTube kısıtlı modda' : 'Güvenli arama kapalı');
+    }) : null;
+    if (safe) {
+      loadData(SAFE_KEY).then((v) => {
+        if (v) return;
+        return store.call('switch', 'turn_off', st.safeSearch).then(() => saveData(SAFE_KEY, { on: false }));
+      }).catch(() => { /* tried again next time */ });
+    }
     stopWatch();
-    stopWatch = store.watch([st.protection, st.blocked, st.ratio, st.queries].filter(Boolean), () => {
+    stopWatch = store.watch([st.protection, st.blocked, st.ratio, st.queries, st.safeSearch].filter(Boolean), () => {
       const on = store.get(st.protection)?.state === 'on';
       sw.set(on, false);
+      safe?.set(store.get(st.safeSearch)?.state === 'on', false);
       const val = (id) => { const s = id && store.get(id); const n = s ? parseFloat(s.state) : NaN; return Number.isFinite(n) ? n : null; };
       const blocked = val(st.blocked), ratio = val(st.ratio), queries = val(st.queries);
       stats.textContent = [
@@ -116,6 +131,8 @@ export function adblockCard(cleanup) {
         h('small', null, 'Bir site düzgün açılmazsa kısa süre kapatıp deneyin.')), sw),
       stats,
       noQueries,
+      safe ? h('div', { class: 'setting-row' }, h('div', { class: 'setting-text' }, h('strong', null, 'Güvenli arama'),
+        h('small', null, 'Açıkken evdeki bütün cihazlarda YouTube kısıtlı modda açılır, Google ve Bing’de yetişkin içerik gizlenir. Çocuklu evler için; varsayılan kapalı.')), safe) : null,
       h('div', { class: 'adblock-allow' },
         h('strong', null, 'İzin verilen siteler'),
         h('small', { class: 'muted' }, 'Bu sitelerde reklam engelleyici çalışmaz (örneğin reklamsız açılmayan bir haber sitesi ya da bir banka). Alt adresler de dahildir.'),
