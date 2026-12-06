@@ -19,6 +19,8 @@ import { planFor, loadPlan, onPlan, openPlanEditor } from '../home-plan.js';
 // here can be dragged and hidden on the screen itself: the sections, the quick
 // action buttons, the climate card's readings and chips, the rooms (their order
 // sets the house model's plan) and the device tiles (which can also be made wide or small).
+const PHONE = window.matchMedia('(max-width: 699px)');
+
 export function renderHome(root, cleanup) {
   const custom = getCustom();
   const editing = isEditing();
@@ -178,6 +180,12 @@ export function renderHome(root, cleanup) {
     g.append(...list.map((d) => {
       const el = deviceCardFor(d, local);
       el.dataset.id = d.id;
+      // On a phone a simple tile is one big button: a tap switches it (or opens it, if it has no switch).
+      el.addEventListener('click', (e) => {
+        if (editing || !PHONE.matches || !el.classList.contains('tile-simple') || e.target.closest('a, button, input, select, label')) return;
+        const sw = el.querySelector('.device-head > .switch');
+        if (sw) { if (!sw.disabled) sw.click(); } else location.hash = `#/devices/${encodeURIComponent(d.id)}`;
+      });
       el.classList.toggle('tile-wide', t.wide.includes(d.id));
       el.classList.toggle('tile-small', t.small.includes(d.id));
       if (editing) tileTools(el, d, g);

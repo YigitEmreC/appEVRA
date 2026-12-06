@@ -3185,6 +3185,36 @@ button.support-opt { font: inherit; text-align: left; cursor: pointer; width: 10
 .rf-more > summary { cursor: pointer; font-weight: 650; }
 .rf-more[open] { display: grid; gap: 10px; }
 .group-members { display: grid; gap: 12px; }
+/* A device's "Akıllı ayarlar" (js/device-rules.js). */
+.rules { display: grid; gap: 4px; }
+.rule { border-top: 1px solid var(--line); padding: 12px 0 10px; display: grid; gap: 10px; }
+.rule:first-child { border-top: 0; }
+.rule-head { display: flex; gap: 12px; align-items: center; }
+.rule-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.rule-fields { display: grid; gap: 10px; padding-left: 2px; }
+.rule-fields[hidden] { display: none; }
+.rule-num-row { display: flex; align-items: center; gap: 10px; }
+.rule-num-label { flex: 1; min-width: 0; font-size: 14px; }
+.rule-num-box { display: inline-flex; align-items: center; gap: 6px; }
+.rule-num { width: 96px; }
+.rule-pick .group-pick { max-height: 220px; overflow-y: auto; }
+
+/* Phones: simple tiles two to a row, the whole tile is its switch (views/home.js); full controls keep the row. */
+@media (max-width: 699px) {
+  .grid.devices, .tiles-compact .grid.devices { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: row dense; }
+  .grid.devices > .device:not(.tile-simple):not(.tile-small) { grid-column: 1 / -1; }
+  .grid.devices > .device.tile-simple > :not(.device-head):not(.card-foot):not(.tile-tools) { display: none; }
+  .grid.devices > .device.tile-simple { cursor: pointer; padding: 14px; -webkit-tap-highlight-color: transparent; }
+  .grid.devices > .device.tile-simple:active { transform: scale(0.97); }
+  .grid.devices > .device.tile-simple .device-head { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; }
+  .grid.devices > .device.tile-simple .device-titles { grid-column: 1 / -1; grid-row: 2; min-width: 0; }
+  .grid.devices > .device.tile-simple .device-head > .switch { grid-column: 3; grid-row: 1; justify-self: end; }
+  .grid.devices > .device.tile-simple .card-foot > :not(.batt):not(.sep):not(.link) { display: none; }
+  .grid.devices > .device.tile-simple .device-titles h2 { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .grid.devices > .device.tile-simple .device-state { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .grid.devices > .device.tile-simple .card-foot { margin-top: 4px; padding-top: 0; border-top: 0; min-height: 0; }
+  .grid.devices > .device.tile-simple .card-foot .link.subtle { font-size: 0; padding: 6px; margin: -6px; }
+}
 .group-pick { display: grid; gap: 6px; }
 .group-pick .check-row { display: flex; gap: 10px; align-items: center; }
 .list-row-group { border-top: 1px solid var(--line); }

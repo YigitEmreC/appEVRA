@@ -99,7 +99,13 @@ function simulateButton(entityId, label) {
 
 // ---- the renderer ------------------------------------------------------------------
 
-export function deviceCardFor(device, cleanup) {
+// Kinds whose tile is just a name, a state and maybe a switch: on a phone they sit two to a row
+// and the whole tile is the switch (views/home.js); the rest keep their full controls.
+const SIMPLE = new Set(['plug', 'relay', 'valve', 'motion', 'presence', 'contact', 'smoke', 'gas', 'leak', 'button',
+  'climate-sensor', 'co2', 'kettle', 'generic', 'info', 'hub']);
+
+/** A device's card. detail: on its own page, so no "Ayrıntılar" link to the page it's on. */
+export function deviceCardFor(device, cleanup, { detail = false } = {}) {
   const kind = kindOf(device);
   const product = productForDevice(device);
   const ids = entityList(device.id);
@@ -107,6 +113,15 @@ export function deviceCardFor(device, cleanup) {
   const build = BUILDERS[kind] || BUILDERS.generic;
   const el = build(ctx);
   el.dataset.device = device.id;
+  // A light that only switches on and off (no brightness) is simple too.
+  const onOffLight = kind === 'light' && ids.filter((i) => domainOf(i) === 'light')
+    .every((i) => (store.get(i)?.attributes?.supported_color_modes || ['onoff']).every((m) => m === 'onoff'));
+  if (SIMPLE.has(kind) || onOffLight) el.classList.add('tile-simple');
+  if (detail) {
+    el.querySelector('.card-foot > a.link.subtle')?.remove();
+    const foot = el.querySelector('.card-foot');
+    if (foot && ![...foot.children].some((c) => !c.classList.contains('sep') && c.childNodes.length)) foot.remove();
+  }
   return el;
 }
 
@@ -489,7 +504,7 @@ function climateSensorCard({ device, ids, cleanup, title, iconName }) {
   cleanup.push(store.watch([tId, hId].filter(Boolean), () => {
     const t = store.get(tId), hu = hId ? store.get(hId) : null;
     temp.replaceChildren(isAvailable(t) ? num(t) : '–', h('small', null, ' °C'));
-    c.setState(!isAvailable(t) ? 'Ulaşılamıyor' : hu && isAvailable(hu) ? `nem %${num(hu, 0)}` : 'Sıcaklık', false);
+    c.setState(!isAvailable(t) ? 'Ulaşılamıyor' : [`${num(t)}°`, hu && isAvailable(hu) ? `nem %${num(hu, 0)}` : null].filter(Boolean).join(' · '), false);
   }));
   return c;
 }

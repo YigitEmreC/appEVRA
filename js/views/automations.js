@@ -40,7 +40,8 @@ export function renderAutomations(root, cleanup, ctx) {
   let drawn = '';
 
   const draw = () => {
-    const autos = store.all('automation').sort((a, b) => (a.attributes.friendly_name || '').localeCompare(b.attributes.friendly_name || ''));
+    // A device's own "Akıllı ayarlar" (js/device-rules.js) are kept on its page, not here.
+    const autos = store.all('automation').filter((a) => !String(a.attributes?.id || '').startsWith('evra_dev_')).sort((a, b) => (a.attributes.friendly_name || '').localeCompare(b.attributes.friendly_name || ''));
     const key = autos.map((a) => a.entity_id + a.attributes.friendly_name).join('|');
     if (key === drawn) return;
     drawn = key;

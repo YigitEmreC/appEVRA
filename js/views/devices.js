@@ -7,7 +7,8 @@ import { h, num, numVal, isAvailable, toast, sleep, fold } from '../util.js';
 import { icon } from '../icons.js';
 import { mascot } from '../mascot.js';
 import { card } from '../components.js';
-import { deviceCardFor, kindIcon } from '../devices/cards.js';
+import { deviceCardFor, kindIcon, kindOf } from '../devices/cards.js';
+import { deviceRules } from '../device-rules.js';
 import { roomBadges, roomEntities, roomIcon, roomDevices, floorList, roomsByFloor, addFloor } from '../rooms.js';
 import { ambianceCard } from '../ambiance.js';
 import { coverBox } from './remotes.js';
@@ -494,6 +495,7 @@ function renderDetail(root, cleanup, deviceId) {
       }));
     }));
     const own = deviceSettings(d, local);
+    const smart = d.group ? null : deviceRules(d, kindOf(d));
     const rfBox = d.virtual && !d.group ? rfCoverSettings(d, local) : null;
     const groupBox = coverGroupCard(d, local);
     const windowBox = windowCard(d);
@@ -503,7 +505,9 @@ function renderDetail(root, cleanup, deviceId) {
         h('span', { class: 'detail-icon' }, icon(kindIcon(d), 26)),
         h('div', null, h('h2', null, deviceName(d)), h('p', { class: 'muted' }, productLine(p, d, true)))),
       h('div', { class: 'detail-grid' },
-        h('div', { class: 'detail-main' }, deviceCardFor(d, local), own ? card({ title: 'Cihaz ayarları', iconName: 'gear' }, own) : null, windowBox, groupBox, rfBox),
+        h('div', { class: 'detail-main' }, deviceCardFor(d, local, { detail: true }),
+          smart ? card({ title: 'Akıllı ayarlar', iconName: 'sparkle' }, h('p', { class: 'muted small' }, 'Evra bu cihaza şunları ekleyebilir. Uygulama kapalıyken de çalışır.'), h('div', { class: 'rules' }, smart)) : null,
+          own ? card({ title: 'Cihaz ayarları', iconName: 'gear' }, own) : null, windowBox, groupBox, rfBox),
         h('div', { class: 'detail-side' },
           connectionCard(d, local),
           card({ title: 'Ayarlar', iconName: 'gear' },
