@@ -50,13 +50,13 @@ const VIEWS = [
   { id: 'devices', label: 'Cihazlar', icon: 'devices', render: renderDevices, title: 'Cihazlar' },
   { id: 'scenes', label: 'Sahneler', icon: 'scenes', render: renderScenes, title: 'Sahneler' },
   { id: 'automations', label: 'Otomasyonlar', short: 'Otomasyon', icon: 'robot', render: renderAutomations, title: 'Otomasyonlar' },
-  { id: 'energy', label: 'Enerji', icon: 'chart', render: renderEnergy, title: 'Enerji ve iklim', mobile: false },
-  { id: 'history', label: 'Olay geçmişi', icon: 'clock', render: renderHistory, title: 'Olay geçmişi', mobile: false },
+  { id: 'energy', label: 'Enerji', icon: 'bolt', render: renderEnergy, title: 'Enerji ve iklim', mobile: false },
+  { id: 'history', label: 'Olay geçmişi', icon: 'clock', render: renderHistory, title: 'Olay geçmişi', nav: false },
   { id: 'cameras', label: 'Kameralar', icon: 'camera', render: renderCameras, title: 'Kameralar', mobile: false },
   { id: 'remotes', label: 'Kumandalar', icon: 'remote', render: renderRemotes, title: 'Kumandalar', mobile: false },
   { id: 'chat', label: 'EvrAI', icon: 'devil', render: renderChat, title: 'EvrAI' },
   { id: 'notifications', label: 'Bildirimler', icon: 'bell', render: renderNotifications, title: 'Bildirimler', mobile: false },
-  { id: 'support', label: 'Destek', icon: 'sos', render: renderSupport, title: 'Destek', mobile: false },
+  { id: 'support', label: 'Destek', icon: 'support', render: renderSupport, title: 'Destek', mobile: false },
   { id: 'settings', label: 'Ayarlar', icon: 'gear', render: renderSettings, title: 'Ayarlar' },
   // Reached from Settings, not shown in the navigation.
 ];

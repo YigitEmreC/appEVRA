@@ -17,6 +17,8 @@ import { accountsUrl, useAccountsServer, WEBSITE_ACCOUNTS, LOCAL_ACCOUNTS, membe
 import { presenceCard } from '../presence.js';
 import { adblockCard } from './adblock.js';
 import { canKeepAwake } from '../screen.js';
+import { batteryDevices } from '../device-health.js';
+import { deviceName, areaName } from '../store.js';
 import { themeCards } from './customize.js';
 import { assistantName, setAssistantName, loadPersonas, onPersonas } from '../personas.js';
 
@@ -141,14 +143,30 @@ export function renderSettings(root, cleanup, { reconnect, query }) {
 
   // ---- batteries -----------------------------------------------------------
   const batteryList = h('ul', { class: 'battery-list' });
-  cleanup.push(store.watch(HOME.batteries.map((b) => b.entity), (...states) => {
-    batteryList.replaceChildren(...HOME.batteries.map((b, i) => {
-      const s = states[i];
-      const v = numVal(s);
-      return h('li', null, icon('battery', 18), h('span', null, b.name),
-        h('strong', { class: v != null && v < 20 ? 'low' : '' }, isAvailable(s) ? `${num(s, 0)}%` : 'ulaşılamıyor'));
-    }));
-  }));
+  // Every battery device in the home (js/device-health.js batteryDevices), the emptiest first.
+  let stopBatteries = () => {};
+  let batterySig = null;
+  const drawBatteries = () => {
+    const list = batteryDevices().sort((a, b) => (b.low - a.low) || ((a.pct ?? 101) - (b.pct ?? 101)));
+    batteryList.replaceChildren(...(list.length ? list.map((x) => {
+      const s = x.entity && store.get(x.entity);
+      const gone = s && !isAvailable(s);
+      const text = gone ? 'ulaşılamıyor' : x.silent ? 'bildirmiyor' : x.pct == null ? (x.low ? 'zayıf' : 'iyi') : x.word ? (x.low ? 'zayıf' : x.pct >= 100 ? 'dolu' : 'orta') : `${x.pct}%`;
+      return h('li', null, icon('battery', 18),
+        h('a', { href: `#/devices/${encodeURIComponent(x.d.id)}` }, deviceName(x.d), areaName(x.d.area_id) ? h('small', { class: 'muted' }, ` · ${areaName(x.d.area_id)}`) : null),
+        h('strong', { class: x.low ? 'low' : '' }, text));
+    }) : [h('li', { class: 'muted small' }, 'Evde pilli cihaz yok.')]));
+  };
+  const watchBatteries = () => {
+    const ids = batteryDevices().map((x) => x.entity).filter(Boolean);
+    const sig = ids.join(',');
+    if (sig === batterySig) { drawBatteries(); return; }
+    batterySig = sig;
+    stopBatteries();
+    stopBatteries = ids.length ? store.watch(ids, drawBatteries) : (drawBatteries(), () => {});
+  };
+  cleanup.push(store.onRegistry(watchBatteries));
+  cleanup.push(() => stopBatteries());
 
   // ---- more preferences: start page, keep the screen on ------------------------------------
   const startSel = h('select', { class: 'select', 'aria-label': 'Açılış sayfası' },

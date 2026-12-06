@@ -766,7 +766,7 @@ path.chart-area { stroke: none; }
 .battery-list li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
 .battery-list li:first-child { border-top: 0; padding-top: 0; }
 .battery-list li .icon { color: var(--muted); }
-.battery-list li span { flex: 1; }
+.battery-list li > a, .battery-list li > span { flex: 1; min-width: 0; color: inherit; text-decoration: none; }
 .battery-list strong { font-variant-numeric: tabular-nums; }
 .battery-list strong.low { color: var(--danger); }
 .about { text-align: center; margin: 4px 0; }
@@ -3248,3 +3248,16 @@ button.support-opt { font: inherit; text-align: left; cursor: pointer; width: 10
 .list-sub { background: var(--card-2); }
 .list-sub[hidden] { display: none; }
 .list-sub .list-row { padding-left: 34px; }
+
+/* ---- Icons (js/icons.js): line over an aurora body; off = plain line, on = full body + amber dot ---- */
+.icon { overflow: visible; }
+.icon .i-body { fill: url(#evra-aurora); opacity: 0.32; transition: opacity 0.3s; }
+.icon .i-dot { fill: #F5A623; opacity: 0; transform-origin: 20px 4px; transform: scale(0.4); transition: opacity 0.25s, transform 0.3s var(--spring, ease); }
+.device:not(.is-on) .device-icon .i-body { opacity: 0; }
+.device.is-on .device-icon .i-body, .nav-item.active .i-body { opacity: 0.95; }
+.device.is-on .device-icon .i-dot { opacity: 1; transform: scale(1); }
+.device.is-on .device-icon {
+  background: color-mix(in srgb, var(--tone) 16%, var(--card-2)); color: var(--text);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--tone) 55%, transparent), 0 6px 18px -8px color-mix(in srgb, var(--tone) 80%, transparent);
+}
+@media (prefers-reduced-motion: reduce) { .icon .i-body, .icon .i-dot { transition: none; } }

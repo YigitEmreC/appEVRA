@@ -1,11 +1,11 @@
 // A small line-icon set drawn on a 24-unit grid. icon('name') returns an <svg>.
 
 const P = {
-  home: 'M3 11.5 12 4l9 7.5M5.5 10v10h13V10M10 20v-5h4v5',
-  remote: 'M8 2.5h8a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2zM12 6.5h.01M10 11h4M12 9v4M10 17h.01M14 17h.01',
-  chart: 'M4 20V11M10 20V5M16 20v-7M21 20H3',
-  robot: 'M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM12 4v4M9 13h.01M15 13h.01M9.5 16.5h5',
-  gear: 'M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1',
+  home: 'M4 10.4 12 4l8 6.4V19a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19zM10 20.5v-5.2a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v5.2',
+  remote: 'M10.2 2.5h3.6a3.2 3.2 0 0 1 3.2 3.2v12.6a3.2 3.2 0 0 1 -3.2 3.2h-3.6a3.2 3.2 0 0 1 -3.2 -3.2v-12.6a3.2 3.2 0 0 1 3.2 -3.2zM12 5.6a1.9 1.9 0 1 1 0 3.8a1.9 1.9 0 1 1 0 -3.8zM10 12.5h.01M14 12.5h.01M10 16h.01M14 16h.01',
+  chart: 'M5.4 12.5h1.2a1.4 1.4 0 0 1 1.4 1.4v5.2a1.4 1.4 0 0 1 -1.4 1.4h-1.2a1.4 1.4 0 0 1 -1.4 -1.4v-5.2a1.4 1.4 0 0 1 1.4 -1.4zM11.4 7.5h1.2a1.4 1.4 0 0 1 1.4 1.4v10.2a1.4 1.4 0 0 1 -1.4 1.4h-1.2a1.4 1.4 0 0 1 -1.4 -1.4v-10.2a1.4 1.4 0 0 1 1.4 -1.4zM17.4 3.5h1.2a1.4 1.4 0 0 1 1.4 1.4v14.2a1.4 1.4 0 0 1 -1.4 1.4h-1.2a1.4 1.4 0 0 1 -1.4 -1.4v-14.2a1.4 1.4 0 0 1 1.4 -1.4z',
+  robot: 'M7.5 8h9a3.5 3.5 0 0 1 3.5 3.5v5a3.5 3.5 0 0 1 -3.5 3.5h-9a3.5 3.5 0 0 1 -3.5 -3.5v-5a3.5 3.5 0 0 1 3.5 -3.5zM12 8V5M12 2.7a1.3 1.3 0 1 1 0 2.6a1.3 1.3 0 1 1 0 -2.6zM9 12.3a1.2 1.2 0 1 1 0 2.4a1.2 1.2 0 1 1 0 -2.4zM15 12.3a1.2 1.2 0 1 1 0 2.4a1.2 1.2 0 1 1 0 -2.4zM10 17h4M2.5 12.5v3.5M21.5 12.5v3.5',
+  gear: 'M10.13 4.94L10.44 2.63L13.56 2.63L13.87 4.94L15.67 5.69L17.52 4.27L19.73 6.48L18.31 8.33L19.06 10.13L21.37 10.44L21.37 13.56L19.06 13.87L18.31 15.67L19.73 17.52L17.52 19.73L15.67 18.31L13.87 19.06L13.56 21.37L10.44 21.37L10.13 19.06L8.33 18.31L6.48 19.73L4.27 17.52L5.69 15.67L4.94 13.87L2.63 13.56L2.63 10.44L4.94 10.13L5.69 8.33L4.27 6.48L6.48 4.27L8.33 5.69zM12 8.8a3.2 3.2 0 1 1 0 6.4a3.2 3.2 0 1 1 0 -6.4z',
   power: 'M12 3v8M6.4 6.6a8 8 0 1 0 11.2 0',
   thermometer: 'M10 13.5V5a2 2 0 1 1 4 0v8.5a4 4 0 1 1-4 0z',
   droplet: 'M12 3.5s6 6.6 6 10.5a6 6 0 0 1-12 0c0-3.9 6-10.5 6-10.5z',
@@ -47,7 +47,7 @@ const P = {
   menu: 'M4 7h16M4 12h16M4 17h16',
   close: 'M6 6l12 12M18 6 6 18',
   check: 'M5 12.5 10 17l9-10',
-  bolt: 'M13 2.5 4.5 13.5H11L10 21.5l8.5-11H12z',
+  bolt: 'M13.2 2.5 4.8 13.1a.6.6 0 0 0 .5 1H11l-1 7.4 8.4-10.6a.6.6 0 0 0-.5-1H12.2z',
   sparkle: 'M12 3.5l1.9 5.4 5.6 1.6-5.6 1.6L12 17.5l-1.9-5.4L4.5 10.5l5.6-1.6zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z',
   cloud: 'M7 18.5h10.5a4 4 0 0 0 .4-8 6 6 0 0 0-11.6 1.5A3.3 3.3 0 0 0 7 18.5z',
   battery: 'M3.5 8h15v8h-15zM18.5 10.5h2v3h-2M6 10.5v3',
@@ -58,7 +58,7 @@ const P = {
   ok: 'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
   wifiOff: 'M3 3l18 18M8.5 16.4a5 5 0 0 1 7 0M5 12.9a10 10 0 0 1 4.2-2.4M19 12.9a10 10 0 0 0-2.4-1.6M2 9.3a15 15 0 0 1 4.3-2.7M22 9.3A15 15 0 0 0 11 5.6M12 20h.01',
   wifi: 'M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0M12 19.5h.01',
-  camera: 'M4 7h3l2-2.5h6L17 7h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1zM12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z',
+  camera: 'M5.5 7h13a3 3 0 0 1 3 3v7a3 3 0 0 1 -3 3h-13a3 3 0 0 1 -3 -3v-7a3 3 0 0 1 3 -3zM8.5 7l1.2-2a1 1 0 0 1 .9-.5h2.8a1 1 0 0 1 .9.5l1.2 2M12 9.9a3.6 3.6 0 1 1 0 7.2a3.6 3.6 0 1 1 0 -7.2zM17.8 10.3h.01',
   siren: 'M6 16v-5a6 6 0 0 1 12 0v5l1.5 2.5h-15zM10 21h4M12 2.5v1.5M4 5l1.2 1.2M20 5l-1.2 1.2',
   alert: 'M12 3.5 21.5 20h-19zM12 10v4.5M12 17.5h.01',
   info: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v5.5M12 7.8h.01',
@@ -90,16 +90,16 @@ const P = {
   partly: 'M8.5 9.5a3.5 3.5 0 1 1 5.6-2.8M8.5 2.5v1M3.5 7.5h1M4.9 3.9l.7.7M9 20h8.5a3.5 3.5 0 0 0 .3-7 5 5 0 0 0-9.6 1.2A2.9 2.9 0 0 0 9 20z',
   pin: 'M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
   rooms: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
-  devices: 'M3 5h12v9H3zM7 18h4M9 14v4M16.5 8.5h4.5v11h-4.5z',
-  clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3.5 2',
-  bell: 'M6 16v-5a6 6 0 0 1 12 0v5l1.5 2.5h-15zM10 21h4',
+  devices: 'M4.5 4.5h8.5a2 2 0 0 1 2 2v5.5a2 2 0 0 1 -2 2h-8.5a2 2 0 0 1 -2 -2v-5.5a2 2 0 0 1 2 -2zM17.6 8.5h2.3a1.6 1.6 0 0 1 1.6 1.6v8.8a1.6 1.6 0 0 1 -1.6 1.6h-2.3a1.6 1.6 0 0 1 -1.6 -1.6v-8.8a1.6 1.6 0 0 1 1.6 -1.6zM6.5 18.5h4.5M8.75 14v4.5M18.75 17.5h.01',
+  clock: 'M12 3a9 9 0 1 1 0 18a9 9 0 1 1 0 -18zM12 7v5.2l3.3 2',
+  bell: 'M5.8 16.8V11a6.2 6.2 0 0 1 12.4 0v5.8l1.3 1.8a.6.6 0 0 1-.5 1H5a.6.6 0 0 1-.5-1zM9.8 20.5a2.3 2.3 0 0 0 4.4 0',
   link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
   thermostat: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16.5a4.5 4.5 0 1 0 0-9M12 7.5V5',
   evra: 'M6.5 12.3h11a5.5 5.5 0 1 0-1.6 3.9',
   auto: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 3v18M12 7.5h6M12 12h8M12 16.5h6',
   send: 'M21 3 3 10.5l7.5 2.5L13 20.5 21 3zM10.5 13l4.5-4.5',
   // Scenes
-  scenes: 'M4 5h7v7H4zM13 5h7v4h-7zM13 11h7v8h-7zM4 14h7v5H4z',
+  scenes: 'M5.5 3.5h3.5a2 2 0 0 1 2 2v3.5a2 2 0 0 1 -2 2h-3.5a2 2 0 0 1 -2 -2v-3.5a2 2 0 0 1 2 -2zM16.75 3.5a3.75 3.75 0 1 1 0 7.5a3.75 3.75 0 1 1 0 -7.5zM5.5 13h3.5a2 2 0 0 1 2 2v3.5a2 2 0 0 1 -2 2h-3.5a2 2 0 0 1 -2 -2v-3.5a2 2 0 0 1 2 -2zM15 13h3.5a2 2 0 0 1 2 2v3.5a2 2 0 0 1 -2 2h-3.5a2 2 0 0 1 -2 -2v-3.5a2 2 0 0 1 2 -2z',
   sunrise: 'M12 3v3M5.6 7.6 7 9M18.4 7.6 17 9M3 16h18M7 16a5 5 0 0 1 10 0M8 20h8',
   bed: 'M3 18.5V6.5M3 14h18v4.5M21 14v-1.5a3 3 0 0 0-3-3h-7.5V14M6.5 12.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z',
   party: 'M12 3a5 5 0 0 0-5 5c0 3.6 3 6.5 5 7 2-.5 5-3.4 5-7a5 5 0 0 0-5-5zM11 15h2l-1 1.6zM12 16.6c0 2-2 2.4-2 4.4M19 4l.6 1.6L21 6l-1.4.5L19 8l-.6-1.5L17 6l1.4-.4z',
@@ -122,28 +122,90 @@ const P = {
   folder: 'M3.5 6.5a1.5 1.5 0 0 1 1.5-1.5h4.5l2 2.5H19a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 19.5H5A1.5 1.5 0 0 1 3.5 18z',
   download: 'M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14',
   kettle: 'M7 8.5h9l1.2 11.5H5.8zM8.2 8.5l1-3.5h4.6l1 3.5M17 11.5h1.8a1.7 1.7 0 0 1 1.7 1.7v1.6a1.7 1.7 0 0 1-1.7 1.7h-1.3M10 14.5h3',
+  support: 'M4.5 13v-1.2a7.5 7.5 0 0 1 15 0V13M4.8 12.5h0.9a1.8 1.8 0 0 1 1.8 1.8v2.9a1.8 1.8 0 0 1 -1.8 1.8h-0.9a1.8 1.8 0 0 1 -1.8 -1.8v-2.9a1.8 1.8 0 0 1 1.8 -1.8zM18.3 12.5h0.9a1.8 1.8 0 0 1 1.8 1.8v2.9a1.8 1.8 0 0 1 -1.8 1.8h-0.9a1.8 1.8 0 0 1 -1.8 -1.8v-2.9a1.8 1.8 0 0 1 1.8 -1.8zM18.75 19v.3a2.2 2.2 0 0 1-2.2 2.2H13.5',
 };
 
 const FILLED = new Set(['play', 'pause', 'stop', 'rewind', 'forward']);
 
+// Evra's icon look: a line drawing over a soft aurora body (teal → blue → violet, the website's
+// colours). The body is the drawing's own closed shapes, or a shape of its own (BODY); actions
+// and arrows have none (PLAIN). CSS (css/app.css "Icons") sets how strong the body is: faint by
+// default, gone on a device that's off, full with an amber dot on one that's on.
+const PLAIN = new Set(['plus', 'minus', 'up', 'down', 'left', 'right', 'close', 'check', 'menu', 'back', 'grip', 'move', 'expand',
+  'widen', 'external', 'refresh', 'copy', 'edit', 'search', 'send', 'link', 'download', 'heater', 'wifi', 'waves', 'rain',
+  'snow', 'fog', 'storm', 'input', 'volume', 'mute', 'ear', 'quake', 'radar', 'toggle', 'ok', 'auto', 'wrench', 'leaf', 'sprout',
+  'person', 'power', 'sun', 'info', 'alert', 'mic', 'netflix', 'speaker', 'shield']);
+const BODY = {
+  sun: 'M12 16.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9z',
+  gear: 'M10.13 4.94L10.44 2.63L13.56 2.63L13.87 4.94L15.67 5.69L17.52 4.27L19.73 6.48L18.31 8.33L19.06 10.13L21.37 10.44L21.37 13.56L19.06 13.87L18.31 15.67L19.73 17.52L17.52 19.73L15.67 18.31L13.87 19.06L13.56 21.37L10.44 21.37L10.13 19.06L8.33 18.31L6.48 19.73L4.27 17.52L5.69 15.67L4.94 13.87L2.63 13.56L2.63 10.44L4.94 10.13L5.69 8.33L4.27 6.48L6.48 4.27L8.33 5.69z',
+  clock: 'M12 3a9 9 0 1 1 0 18a9 9 0 1 1 0 -18z',
+  info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z',
+  alert: 'M10.3 4.2 2.6 18a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0z',
+  shield: 'M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z',
+  speaker: 'M4 9.5h3.5L12 5.5v13l-4.5-4H4z',
+  mic: 'M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z',
+  leaf: 'M5 19c0-8.5 5.5-14 15-14 0 9.5-5.5 15-14 15z',
+  home: 'M4 10.4 12 4l8 6.4V19a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19z',
+  devices: 'M4.5 4.5h8.5a2 2 0 0 1 2 2v5.5a2 2 0 0 1 -2 2h-8.5a2 2 0 0 1 -2 -2v-5.5a2 2 0 0 1 2 -2zM17.6 8.5h2.3a1.6 1.6 0 0 1 1.6 1.6v8.8a1.6 1.6 0 0 1 -1.6 1.6h-2.3a1.6 1.6 0 0 1 -1.6 -1.6v-8.8a1.6 1.6 0 0 1 1.6 -1.6z',
+  scenes: 'M5.5 3.5h3.5a2 2 0 0 1 2 2v3.5a2 2 0 0 1 -2 2h-3.5a2 2 0 0 1 -2 -2v-3.5a2 2 0 0 1 2 -2zM16.75 3.5a3.75 3.75 0 1 1 0 7.5a3.75 3.75 0 1 1 0 -7.5zM5.5 13h3.5a2 2 0 0 1 2 2v3.5a2 2 0 0 1 -2 2h-3.5a2 2 0 0 1 -2 -2v-3.5a2 2 0 0 1 2 -2zM15 13h3.5a2 2 0 0 1 2 2v3.5a2 2 0 0 1 -2 2h-3.5a2 2 0 0 1 -2 -2v-3.5a2 2 0 0 1 2 -2z',
+  robot: 'M7.5 8h9a3.5 3.5 0 0 1 3.5 3.5v5a3.5 3.5 0 0 1 -3.5 3.5h-9a3.5 3.5 0 0 1 -3.5 -3.5v-5a3.5 3.5 0 0 1 3.5 -3.5z',
+  chart: 'M5.4 12.5h1.2a1.4 1.4 0 0 1 1.4 1.4v5.2a1.4 1.4 0 0 1 -1.4 1.4h-1.2a1.4 1.4 0 0 1 -1.4 -1.4v-5.2a1.4 1.4 0 0 1 1.4 -1.4zM11.4 7.5h1.2a1.4 1.4 0 0 1 1.4 1.4v10.2a1.4 1.4 0 0 1 -1.4 1.4h-1.2a1.4 1.4 0 0 1 -1.4 -1.4v-10.2a1.4 1.4 0 0 1 1.4 -1.4zM17.4 3.5h1.2a1.4 1.4 0 0 1 1.4 1.4v14.2a1.4 1.4 0 0 1 -1.4 1.4h-1.2a1.4 1.4 0 0 1 -1.4 -1.4v-14.2a1.4 1.4 0 0 1 1.4 -1.4z',
+  camera: 'M5.5 7h13a3 3 0 0 1 3 3v7a3 3 0 0 1 -3 3h-13a3 3 0 0 1 -3 -3v-7a3 3 0 0 1 3 -3z',
+  remote: 'M10.2 2.5h3.6a3.2 3.2 0 0 1 3.2 3.2v12.6a3.2 3.2 0 0 1 -3.2 3.2h-3.6a3.2 3.2 0 0 1 -3.2 -3.2v-12.6a3.2 3.2 0 0 1 3.2 -3.2z',
+  bell: 'M5.8 16.8V11a6.2 6.2 0 0 1 12.4 0v5.8l1.3 1.8a.6.6 0 0 1-.5 1H5a.6.6 0 0 1-.5-1z',
+  support: 'M4.8 12.5h0.9a1.8 1.8 0 0 1 1.8 1.8v2.9a1.8 1.8 0 0 1 -1.8 1.8h-0.9a1.8 1.8 0 0 1 -1.8 -1.8v-2.9a1.8 1.8 0 0 1 1.8 -1.8zM18.3 12.5h0.9a1.8 1.8 0 0 1 1.8 1.8v2.9a1.8 1.8 0 0 1 -1.8 1.8h-0.9a1.8 1.8 0 0 1 -1.8 -1.8v-2.9a1.8 1.8 0 0 1 1.8 -1.8z',
+};
+const NS = 'http://www.w3.org/2000/svg';
+
+// The gradient, once per page (every icon's body points at it).
+let defsDone = false;
+function ensureDefs() {
+  if (defsDone || typeof document === 'undefined') return;
+  defsDone = true;
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('width', '0');
+  svg.setAttribute('height', '0');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.style.position = 'absolute';
+  svg.innerHTML = '<defs><linearGradient id="evra-aurora" x1="0" y1="0" x2="1" y2="1">'
+    + '<stop offset="0" stop-color="#3EE0C0"/><stop offset=".55" stop-color="#5AA9FF"/><stop offset="1" stop-color="#A97CFF"/></linearGradient></defs>';
+  (document.body || document.documentElement).prepend(svg);
+}
+
 export function icon(name, size = 22) {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  ensureDefs();
+  const d = P[name] || P.sparkle;
+  const svg = document.createElementNS(NS, 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('width', size);
   svg.setAttribute('height', size);
   svg.setAttribute('aria-hidden', 'true');
   svg.setAttribute('class', 'icon');
-  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  path.setAttribute('d', P[name] || P.sparkle);
+  if (!FILLED.has(name) && !(PLAIN.has(name) && !BODY[name])) {
+    const body = document.createElementNS(NS, 'path');
+    body.setAttribute('d', BODY[name] || d);
+    body.setAttribute('class', 'i-body');
+    svg.append(body);
+  }
+  const path = document.createElementNS(NS, 'path');
+  path.setAttribute('d', d);
+  path.setAttribute('class', 'i-line');
   if (FILLED.has(name)) {
     path.setAttribute('fill', 'currentColor');
   } else {
     path.setAttribute('fill', 'none');
     path.setAttribute('stroke', 'currentColor');
-    path.setAttribute('stroke-width', '1.8');
+    path.setAttribute('stroke-width', '1.7');
     path.setAttribute('stroke-linecap', 'round');
     path.setAttribute('stroke-linejoin', 'round');
   }
   svg.append(path);
+  // The "on" dot: shown only by CSS (a device that's on, the open tab).
+  const dot = document.createElementNS(NS, 'circle');
+  dot.setAttribute('cx', '20');
+  dot.setAttribute('cy', '4');
+  dot.setAttribute('r', '2.4');
+  dot.setAttribute('class', 'i-dot');
+  svg.append(dot);
   return svg;
 }

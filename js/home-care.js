@@ -22,7 +22,8 @@ import { refreshQuake } from './quake.js';
 // ---- smart alerts ----
 
 const OPENINGS = ['door', 'window', 'opening', 'garage_door'];
-const LOW = "{% set ns = namespace(l=[]) %}{% for s in states.sensor if s.attributes.device_class == 'battery' and s.state | is_number and s.state | float(100) < 20 %}{% set ns.l = ns.l + [s.name ~ ' %' ~ (s.state | float | round(0) | int)] %}{% endfor %}";
+// Every kind of battery report (a percentage, low/medium/high, a "battery low" on/off); not the phones.
+const LOW = "{% set ns = namespace(l=[]) %}{% set phones = integration_entities('mobile_app') %}{% for s in states.sensor if s.entity_id not in phones and s.attributes.device_class == 'battery' and s.state | is_number and s.state | float(100) < 20 %}{% set ns.l = ns.l + [s.name ~ ' %' ~ (s.state | float | round(0) | int)] %}{% endfor %}{% for s in states.sensor if s.entity_id not in phones and 'battery' in s.entity_id and s.state | lower == 'low' %}{% set ns.l = ns.l + [s.name] %}{% endfor %}{% for s in states.binary_sensor if s.entity_id not in phones and s.attributes.device_class == 'battery' and s.state == 'on' %}{% set ns.l = ns.l + [s.name] %}{% endfor %}";
 const WEATHER_TR = "{% set tr = {'sunny':'güneşli','clear-night':'açık','cloudy':'bulutlu','partlycloudy':'parçalı bulutlu','rainy':'yağmurlu','snowy':'karlı','snowy-rainy':'karla karışık yağmurlu','fog':'sisli','windy':'rüzgârlı','windy-variant':'rüzgârlı','pouring':'sağanak yağışlı','lightning':'şimşekli','lightning-rainy':'gök gürültülü','hail':'dolu yağışlı'} %}";
 
 // Each alert's message goes to the phones with Evra notifications (js/notify-links.js).

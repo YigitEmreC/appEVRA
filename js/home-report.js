@@ -12,7 +12,7 @@
 import { store, userDevices, deviceName, deviceEntities, areaName } from './store.js';
 import { member, memberHome, sendHomeReport } from './account.js';
 import { productForDevice } from './catalog.js';
-import { isOffline, offlineSince, kindOfLink, powerOf } from './device-health.js';
+import { isOffline, offlineSince, kindOfLink, powerOf, batteryInfo } from './device-health.js';
 
 const EVERY = 10 * 60 * 1000;
 const SOON = 20 * 1000;
@@ -22,18 +22,7 @@ let lastOffline = '';
 let sending = false;
 let cache = { at: 0, zha: null, channel: null, info: null, temp: null }; // the slower questions, every 30 min
 
-function batteryOf(d) {
-  for (const e of deviceEntities(d.id)) {
-    const s = store.get(e.entity_id);
-    if (!s) continue;
-    if (s.attributes?.device_class === 'battery' && s.entity_id.startsWith('sensor.')) {
-      const v = parseFloat(s.state);
-      if (Number.isFinite(v)) return Math.round(v);
-    }
-    if (typeof s.attributes?.battery_level === 'number') return Math.round(s.attributes.battery_level);
-  }
-  return null;
-}
+const batteryOf = (d) => batteryInfo(d)?.pct ?? null;
 
 async function slowParts(b) {
   if (Date.now() - cache.at < 30 * 60 * 1000) return cache;

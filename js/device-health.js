@@ -342,3 +342,39 @@ export function connectionCard(d, cleanup) {
     h('p', { class: 'muted small' }, 'Yeniden bağla, Home Assistant\'ın bu cihazla bağlantısını baştan kurar; cihazın ayarları ve otomasyonları silinmez.'),
     tips, known, support);
 }
+
+// ---- batteries (Settings › Sensör pilleri, the health report) ----
+// Every way a device tells its battery: a percentage sensor, a "battery_level" attribute, a
+// low / medium / high sensor (Tuya's SOS button, some mmWave sensors) or a "battery low" on/off.
+const LEVEL_WORDS = { low: 10, middle: 50, medium: 50, high: 100, full: 100 };
+export const isPhone = (d) => (d.identifiers || []).some((i) => i[0] === 'mobile_app');
+
+/** { pct, low, entity } for a device's battery, or null if it says nothing about one. */
+export function batteryInfo(d) {
+  let found = null;
+  for (const e of deviceEntities(d.id)) {
+    const s = store.get(e.entity_id);
+    if (!s) continue;
+    const id = s.entity_id;
+    const cls = s.attributes?.device_class;
+    if (id.startsWith('sensor.') && (cls === 'battery' || /battery|pil/.test(id))) {
+      const v = parseFloat(s.state);
+      if (Number.isFinite(v) && (cls === 'battery' || s.attributes?.unit_of_measurement === '%')) return { pct: Math.round(v), low: v < 20, entity: id };
+      const w = LEVEL_WORDS[String(s.state).toLowerCase()];
+      if (w != null) return { pct: w, low: w <= 10, entity: id, word: true };
+    }
+    if (typeof s.attributes?.battery_level === 'number') return { pct: Math.round(s.attributes.battery_level), low: s.attributes.battery_level < 20, entity: id };
+    if (id.startsWith('binary_sensor.') && cls === 'battery' && !found) found = { pct: null, low: s.state === 'on', entity: id };
+  }
+  return found;
+}
+
+/** The home's devices that run on a battery: those that report one, and ours that should (so none is left out). */
+export function batteryDevices() {
+  return userDevices().filter((d) => !isPhone(d) && !d.virtual).map((d) => {
+    const info = batteryInfo(d);
+    if (info) return { d, ...info };
+    const power = powerOf(d, productForDevice(d));
+    return ['battery', 'lock', 'recharge'].includes(power) ? { d, pct: null, low: false, entity: null, silent: true } : null;
+  }).filter(Boolean);
+}
