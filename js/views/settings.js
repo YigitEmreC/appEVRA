@@ -9,7 +9,8 @@ import { accountPanel } from './account-ui.js';
 import { openLegal } from '../legal.js';
 import { locationCard } from './location-ui.js';
 import { backupCard } from '../home-care.js';
-import { updatesCard, systemCard, piTempCard } from './system.js';
+import { updatesCard, systemCard, piTempCard, zigbeeCard } from './system.js';
+import { awayCard } from '../away-sim.js';
 import { wakeAvailable } from '../wake.js';
 import { getLang, setLang } from '../i18n.js';
 import { accountsUrl, useAccountsServer, WEBSITE_ACCOUNTS, LOCAL_ACCOUNTS, member, memberHome, canUseAssistant } from '../account.js';
@@ -184,8 +185,10 @@ export function renderSettings(root, cleanup, { reconnect, query }) {
       h('div', { class: 'shortcut-row' },
         h('a', { class: 'shortcut', href: '#/devices?tab=rooms' }, icon('rooms', 20), h('span', null, 'Odalar'), icon('right', 16)),
         h('a', { class: 'shortcut', href: '#/energy' }, icon('chart', 20), h('span', null, 'Enerji ve iklim'), icon('right', 16)),
-        h('a', { class: 'shortcut', href: '#/remotes' }, icon('remote', 20), h('span', null, 'Kumandalar'), icon('right', 16))),
+        h('a', { class: 'shortcut', href: '#/remotes' }, icon('remote', 20), h('span', null, 'Kumandalar'), icon('right', 16)),
+        h('a', { class: 'shortcut', href: '#/history' }, icon('clock', 20), h('span', null, 'Olay geçmişi'), icon('right', 16))),
       presenceCard(cleanup),
+      awayCard(cleanup),
       adblockCard(cleanup),
       locationCard(cleanup),
       card({ title: 'Elektrik tarifesi', iconName: 'bolt' }, price),
@@ -196,6 +199,7 @@ export function renderSettings(root, cleanup, { reconnect, query }) {
       card({ title: 'Bağlantı', iconName: 'home' }, statusLine, homeNote, modeTabs, urlField, liveHelp, h('div', { class: 'btn-row' }, connectBtn, signOutBtn)),
       updatesCard(cleanup),
       systemCard(),
+      zigbeeCard(cleanup),
       piTempCard(cleanup),
       backupCard(),
     ],

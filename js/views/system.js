@@ -406,3 +406,55 @@ export function piTempCard(cleanup) {
     body,
     h('p', { class: 'muted small' }, 'Raspberry Pi işlemcisi. 70 °C altı normaldir; 80 °C üstünde kendini yavaşlatır.'));
 }
+
+// ---- Zigbee signal, room by room (for the installer) ----
+// Each Zigbee device's link quality (LQI, 0–255) as the hub last heard it, grouped by room, worst
+// first. A room with weak devices gets the fix: a mains-powered Zigbee device (a plug) between it
+// and the hub carries the signal. Needs an admin account (zha/devices).
+const SIGNAL = (lqi) => (lqi == null ? ['', 'Bilinmiyor'] : lqi < 60 ? ['bad', 'Zayıf'] : lqi < 120 ? ['mid', 'Orta'] : ['good', 'İyi']);
+
+export function zigbeeCard(cleanup) {
+  const body = h('div', { class: 'zigbee-rooms' });
+  const btn = h('button', { class: 'btn small', type: 'button' }, icon('refresh', 14), 'Sinyali ölç');
+  let alive = true;
+  cleanup.push(() => { alive = false; });
+  async function load() {
+    const b = store.backend;
+    if (!b?.zhaDevices || store.status.state !== 'connected') { body.replaceChildren(h('p', { class: 'muted small' }, 'Uygulama Ana Sisteme bağlanınca görünür.')); return; }
+    btn.disabled = true;
+    body.replaceChildren(h('p', { class: 'muted small' }, 'Ölçülüyor…'));
+    let list;
+    try { list = await b.zhaDevices(); } catch (e) {
+      btn.disabled = false;
+      if (alive) body.replaceChildren(h('p', { class: 'muted small' }, `Okunamadı (yönetici hesabı gerekir): ${e.message}`));
+      return;
+    }
+    btn.disabled = false;
+    if (!alive) return;
+    const devs = (list || []).filter((z) => z.device_type !== 'Coordinator' && store.devices.has(z.device_reg_id)).map((z) => {
+      const d = store.devices.get(z.device_reg_id);
+      return { name: d.name_by_user || d.name || z.name, room: store.areas.get(d.area_id)?.name || 'Odası yok', lqi: Number.isFinite(z.lqi) ? z.lqi : null, mains: z.power_source === 'Mains' };
+    });
+    if (!devs.length) { body.replaceChildren(h('p', { class: 'muted small' }, 'Evde Zigbee cihaz yok.')); return; }
+    const rooms = new Map();
+    for (const x of devs) rooms.set(x.room, [...(rooms.get(x.room) || []), x]);
+    const worst = (xs) => Math.min(...xs.map((x) => x.lqi ?? 999));
+    body.replaceChildren(...[...rooms.entries()].sort((a, b) => worst(a[1]) - worst(b[1])).map(([room, xs]) => {
+      const weak = xs.some((x) => x.lqi != null && x.lqi < 60);
+      return h('div', { class: 'zigbee-room' },
+        h('strong', null, room),
+        ...xs.sort((a, b) => (a.lqi ?? 999) - (b.lqi ?? 999)).map((x) => {
+          const [cls, word] = SIGNAL(x.lqi);
+          return h('div', { class: 'zigbee-dev' }, h('span', null, x.name, x.mains ? h('small', { class: 'muted' }, ' · ağı taşır') : null),
+            h('b', { class: cls }, x.lqi != null ? `${word} (${x.lqi})` : word));
+        }),
+        weak ? h('p', { class: 'hint warn' }, icon('alert', 14), 'Bu odada sinyal zayıf: odaya ya da merkezle arasına elektrikle çalışan bir Zigbee cihaz (örneğin Zigbee priz) koyun; ağı taşır, kopmalar biter.') : null);
+    }));
+  }
+  btn.addEventListener('click', load);
+  let last = null;
+  cleanup.push(store.onStatus((s) => { if (s.state !== last) { last = s.state; if (s.state === 'connected') load(); } }));
+  return card({ title: 'Zigbee sinyali', iconName: 'wifi', extra: btn },
+    h('p', { class: 'muted small' }, 'Her cihazın merkeze sinyali, oda oda; en zayıf oda en üstte. Pilli sensörler uyurken "Bilinmiyor" görünebilir.'),
+    body);
+}

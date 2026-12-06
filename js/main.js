@@ -13,6 +13,7 @@ import { loadRemotes } from './remote-list.js';
 import { renderHome } from './views/home.js';
 import { renderRemotes } from './views/remotes.js';
 import { renderEnergy } from './views/energy.js';
+import { renderHistory } from './views/history.js';
 import { renderAutomations } from './views/automations.js';
 import { renderSettings } from './views/settings.js';
 import { renderDevices } from './views/devices.js';
@@ -50,6 +51,7 @@ const VIEWS = [
   { id: 'scenes', label: 'Sahneler', icon: 'scenes', render: renderScenes, title: 'Sahneler' },
   { id: 'automations', label: 'Otomasyonlar', short: 'Otomasyon', icon: 'robot', render: renderAutomations, title: 'Otomasyonlar' },
   { id: 'energy', label: 'Enerji', icon: 'chart', render: renderEnergy, title: 'Enerji ve iklim', mobile: false },
+  { id: 'history', label: 'Olay geçmişi', icon: 'clock', render: renderHistory, title: 'Olay geçmişi', mobile: false },
   { id: 'cameras', label: 'Kameralar', icon: 'camera', render: renderCameras, title: 'Kameralar', mobile: false },
   { id: 'remotes', label: 'Kumandalar', icon: 'remote', render: renderRemotes, title: 'Kumandalar', mobile: false },
   { id: 'chat', label: 'EvrAI', icon: 'devil', render: renderChat, title: 'EvrAI' },

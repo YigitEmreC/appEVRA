@@ -6,9 +6,10 @@
 // closed; its settings ride along in the automation's variables (evra_params) to show them again.
 // They stay out of the Automations list (views/automations.js): they belong to the device.
 
-import { store, deviceEntities, deviceName, entityArea, areaName } from './store.js';
+import { store, deviceEntities, deviceName, entityArea, areaName, userDevices } from './store.js';
 import { h, toast } from './util.js';
 import { toggle } from './components.js';
+import { icon } from './icons.js';
 import { notifyActions } from './notify-links.js';
 import { kindOf } from './devices/cards.js';
 
@@ -50,7 +51,7 @@ const choices = (test, d) => [...store.states.values()].filter((s) => test(s.ent
   .map((s) => ({ id: s.entity_id, name: nameOf(s.entity_id), room: areaName(entityArea(s.entity_id)) || '' }))
   .sort((a, b) => (entityArea(b.id) === d.area_id) - (entityArea(a.id) === d.area_id) || a.name.localeCompare(b.name, 'tr'));
 // Lights, and the switches of wall switches and relays (not a plug's: a kettle isn't a light).
-const LIGHTS = (id) => {
+export const LIGHTS = (id) => {
   if (domainOf(id) === 'light') return true;
   const e = store.entities.get(id);
   const dev = e && !e.entity_category && domainOf(id) === 'switch' && store.devices.get(e.device_id);
@@ -106,7 +107,7 @@ const RULES = [
       actions: notifyActions(`${p.name} açıldı`, '{{ now().strftime("%H:%M") }} itibarıyla açık.') }),
   },
   {
-    id: 'motion_light', title: 'Hareket olunca ışık yansın', hint: 'Hareket görünce seçtiğiniz ışıklar yanar, hareket bitince belirlediğiniz süre sonra söner.',
+    id: 'motion_light', solo: true, title: 'Hareket olunca ışık yansın', hint: 'Hareket görünce seçtiğiniz ışıklar yanar, hareket bitince belirlediğiniz süre sonra söner.',
     when: (p) => !!p.motion,
     fields: (p, kind, d) => [
       { key: 'lights', type: 'pick', label: 'Yanacak ışıklar', options: () => choices(LIGHTS, d), def: [] },
@@ -163,7 +164,7 @@ const RULES = [
         ...notifyActions(`💧 ${p.name}: su kaçağı`, 'Ana vana kapatıldı. Kaçağı kontrol edin.')] }),
   },
   {
-    id: 'climate_window', title: 'Pencere açılınca kapansın', hint: 'Isıtma ya da klima: seçtiğiniz pencere bir dakikadan uzun açık kalırsa kapanır, pencere kapanınca eski ayarına döner.',
+    id: 'climate_window', solo: true, title: 'Pencere açılınca kapansın', hint: 'Isıtma ya da klima: seçtiğiniz pencere bir dakikadan uzun açık kalırsa kapanır, pencere kapanınca eski ayarına döner.',
     when: (p) => !!p.climate,
     fields: (p, kind, d) => [{ key: 'windows', type: 'pick', label: 'Pencere sensörü', options: () => choices(WINDOWS, d), def: [] }],
     ready: (v) => (v.windows || []).length > 0,
@@ -252,6 +253,29 @@ export function deviceRules(d, kind) {
     const changed = () => { if (on) save(rule, values, true).then(() => toast('Kaydedildi')).catch((e) => toast(`Kaydedilemedi: ${e.message}`, 'error')); };
     const inputs = fields.map((f) => fieldEl(f, values, changed));
     body.append(...inputs.map((x) => x.el));
+    // The same setting, with these values, on every other device of this kind that can take it.
+    const others = rule.solo ? [] : userDevices().filter((x) => x.id !== d.id && kindOf(x) === kind && rule.when(parts(x), kind));
+    if (others.length) {
+      const bulk = h('button', { class: 'btn small ghost rule-bulk', type: 'button' }, icon('copy', 14), `Aynı türdeki ${others.length} cihaza da uygula`);
+      bulk.addEventListener('click', async () => {
+        if (!confirm(`"${rule.title}" bu ayarlarla şu cihazlara da uygulansın mı?\n\n${others.map(deviceName).join(', ')}`)) return;
+        bulk.disabled = true;
+        let ok = 0;
+        for (const x of others) {
+          try {
+            for (const c of rule.conflicts || []) {
+              const cid = `${RULE_PREFIX}${c}_${slugOf(x)}`;
+              if (exists(cid)) await b.deleteAutomation(cid);
+            }
+            await b.saveAutomation(ruleId(rule, x), ruleConfig(rule, x, kind, values));
+            ok++;
+          } catch { /* the next one */ }
+        }
+        bulk.disabled = false;
+        toast(ok === others.length ? `${ok} cihaza uygulandı` : `${ok}/${others.length} cihaza uygulandı`, ok === others.length ? undefined : 'error');
+      });
+      body.append(bulk);
+    }
     if (on) b.fetchAutomationConfig?.(ruleId(rule, d)).then((cfg) => {
       const saved = cfg?.variables?.evra_params;
       if (!saved) return;

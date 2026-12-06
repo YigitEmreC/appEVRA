@@ -2,7 +2,7 @@ import { store, sortedAreas, areaName } from '../store.js';
 import { h, toast, relTime, loadSettings } from '../util.js';
 import { icon } from '../icons.js';
 import { SCENES, sceneRooms, setSceneRooms, planScene, runScene, loadScenes, resetScenes, scenesCustomised, missingFor, homeCategories } from '../scenes.js';
-import { onData } from '../appdata.js';
+import { onData, whenConnected } from '../appdata.js';
 import { renderSceneEditor } from './scene-editor.js';
 import { getCustom, ordered, isHidden, isEditing } from '../custom.js';
 import { arrangeable } from '../edit.js';
@@ -13,6 +13,17 @@ export function renderScenes(root, cleanup, ctx = {}) {
   if (first === 'edit' && second) return renderSceneEditor(root, cleanup, decodeURIComponent(second));
   const grid = h('div', { class: 'scene-grid' });
   const footer = h('div', { class: 'scene-footer' });
+  // #/scenes?run=<id>: the app icon's shortcuts (manifest.webmanifest), e.g. "Eve geldim".
+  const runId = ctx.query?.get('run');
+  if (runId) {
+    history.replaceState(null, '', '#/scenes'); // a reload doesn't run it again
+    loadScenes().then(() => whenConnected()).then(async () => {
+      const s = SCENES.find((x) => x.id === runId);
+      if (!s) { toast('Bu sahne artık yok', 'error'); return; }
+      const r = await runScene(s);
+      toast(r.failed ? `${s.name}: ${r.steps} değişiklikten ${r.failed} tanesi olmadı` : `${s.name} başladı`, r.failed ? 'error' : 'info');
+    }).catch((e) => toast(`Olmadı: ${e.message}`, 'error'));
+  }
   // Scenes in the person's order; in edit mode they can be dragged and hidden.
   const draw = () => {
     const cfg = getCustom().scenes;

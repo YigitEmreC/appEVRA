@@ -422,6 +422,23 @@ export function createLiveBackend(hassUrl) {
       }
       return out;
     },
+    // How much an energy sensor counted in this day / month (Home Assistant's long-term statistics),
+    // in kWh; null when it has none. One question per sensor, at the same time.
+    async energyUse(ids, period) {
+      const out = {};
+      await Promise.all(ids.map(async (id) => {
+        try {
+          const r = await send({ type: 'recorder/statistic_during_period', statistic_id: id, calendar: { period }, types: ['change'], units: { energy: 'kWh' } }, 20000);
+          out[id] = Number.isFinite(r?.change) ? r.change : null;
+        } catch { out[id] = null; }
+      }));
+      return out;
+    },
+    // The home's events (doors, locks, alarms…) from Home Assistant's logbook. Home Assistant keeps
+    // them 10 days and deletes older ones itself; Evra stores nothing.
+    async fetchLogbook(ids, startIso, endIso) {
+      return (await send({ type: 'logbook/get_events', start_time: startIso, end_time: endIso, entity_ids: ids }, 30000)) || [];
+    },
     async fetchAutomationConfig(configId) {
       const res = await authedFetch(`${hassUrl}/api/config/automation/config/${encodeURIComponent(configId)}`);
       if (res.status === 404) return null; // there's no such automation
