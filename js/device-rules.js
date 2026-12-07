@@ -6,7 +6,7 @@
 // closed; its settings ride along in the automation's variables (evra_params) to show them again.
 // They stay out of the Automations list (views/automations.js): they belong to the device.
 
-import { store, deviceEntities, deviceName, entityArea, areaName, userDevices } from './store.js';
+import { store, deviceEntities, deviceName, entityArea, areaName, userDevices, isUserDevice } from './store.js';
 import { h, toast } from './util.js';
 import { toggle } from './components.js';
 import { icon } from './icons.js';
@@ -46,18 +46,27 @@ const off = (p) => (domainOf(p.onOff) === 'valve'
 const mins = (m) => ({ minutes: Number(m) || 1 });
 const nameOf = (id) => store.get(id)?.attributes?.friendly_name || id;
 
+// Only the home's real devices: not Home Assistant's services (AdGuard, backups, the Pi…), nor
+// hidden, disabled or settings entities. An entity without a device (a YAML light) counts.
+const homeEntity = (id) => {
+  const e = store.entities.get(id);
+  if (!e) return true;
+  if (e.entity_category || e.hidden_by || e.disabled_by) return false;
+  return !e.device_id || isUserDevice(store.devices.get(e.device_id));
+};
 // Pickers' choices: the home's lights, valves and window sensors, the device's own room first.
-const choices = (test, d) => [...store.states.values()].filter((s) => test(s.entity_id))
+const choices = (test, d) => [...store.states.values()].filter((s) => test(s.entity_id) && homeEntity(s.entity_id))
   .map((s) => ({ id: s.entity_id, name: nameOf(s.entity_id), room: areaName(entityArea(s.entity_id)) || '' }))
   .sort((a, b) => (entityArea(b.id) === d.area_id) - (entityArea(a.id) === d.area_id) || a.name.localeCompare(b.name, 'tr'));
 // Lights, and the switches of wall switches and relays (not a plug's: a kettle isn't a light).
 export const LIGHTS = (id) => {
+  if (!homeEntity(id)) return false;
   if (domainOf(id) === 'light') return true;
   const e = store.entities.get(id);
-  const dev = e && !e.entity_category && domainOf(id) === 'switch' && store.devices.get(e.device_id);
+  const dev = e && domainOf(id) === 'switch' && store.devices.get(e.device_id);
   return !!dev && ['light', 'relay'].includes(kindOf(dev));
 };
-const VALVES = (id) => domainOf(id) === 'valve';
+const VALVES = (id) => domainOf(id) === 'valve' && homeEntity(id);
 const WINDOWS = (id) => domainOf(id) === 'binary_sensor' && ['window', 'door', 'opening'].includes(dc(id));
 
 // Default minutes before switching off, by what the device is.
@@ -309,7 +318,7 @@ function fieldEl(f, values, changed) {
           values[f.key] = [...picked];
           changed();
         });
-        return h('label', { class: 'check-row' }, box, h('span', null, o.name, o.room ? h('small', { class: 'muted' }, ` ${o.room}`) : null));
+        return h('label', { class: 'check-row' }, box, h('span', null, o.name, o.room ? h('small', { class: "muted" }, ` · ${o.room}`) : null));
       })) : h('p', { class: 'muted small' }, "Evra'da seçilecek cihaz yok."));
     };
     draw();
