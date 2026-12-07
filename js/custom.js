@@ -9,6 +9,7 @@
 // that can move gets a handle or can be dragged, and an eye to hide it.
 
 import { paletteById, PRESETS, EFFECTS } from './themes.js';
+import { setIconLook } from './icons.js';
 
 const KEY = 'evra.custom';
 
@@ -41,6 +42,7 @@ export const DEFAULTS = {
   btnSize: 'normal',          // small | normal | large
   quickLookStyle: 'card',     // card | tinted | outline | solid | gradient | glass   (quick action buttons)
   iconStyle: 'bubble',        // bubble | circle | square | outline | plain
+  icons: 'aurora',            // the icons' look: aurora | neon | glass | blueprint | riso | ink (js/icons.js LOOKS)
   quickLayout: 'row',         // row (icon beside the name) | stack (icon on top)
   btnFont: 'normal',          // normal | bold | caps
   depth: 'soft',              // flat | soft | raised | glow
@@ -238,6 +240,7 @@ export function applyLook(dark) {
   applied = [];
   const set = (k, v) => { root.style.setProperty(k, v); applied.push(k); };
   const pal = paletteById(c.palette);
+  setIconLook(c.icons);
 
   if (c.palette !== 'evra') {
     for (const [k, v] of Object.entries(pal.p)) set(PASTEL_VARS[k], v);

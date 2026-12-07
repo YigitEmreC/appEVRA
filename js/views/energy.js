@@ -8,7 +8,8 @@ import { HOME } from '../config.js';
 import { store, userDevices, deviceEntities, deviceName, areaName } from '../store.js';
 import { h, numVal, dec, monthCost } from '../util.js';
 import { icon } from '../icons.js';
-import { card, lineChart, timeline } from '../components.js';
+import { card, lineChart, timeline, toggle } from '../components.js';
+import { reportOn, setReportOn } from '../energy-report.js';
 
 const RANGES = [
   { id: '6h', label: '6 h', hours: 6 },
@@ -195,5 +196,18 @@ export function renderEnergy(root, cleanup) {
     card({ title: 'En çok harcayanlar', iconName: 'plug' }, list),
     h('div', { class: 'toolbar' }, tabs, refresh),
     body,
+    reportRow(),
   );
+}
+
+// The monthly report's switch (js/energy-report.js).
+function reportRow() {
+  const sw = toggle('Aylık enerji raporu', (on) => setReportOn(on));
+  sw.set(true, true);
+  reportOn().then((on) => sw.set(on)).catch(() => sw.set(true));
+  return card({ title: 'Aylık rapor', iconName: 'bell' },
+    h('div', { class: 'setting-row' },
+      h('div', { class: 'setting-text' }, h('strong', null, 'Her ayın başında bildirim'),
+        h('small', null, 'Geçen ayın toplam tüketimi, yaklaşık tutarı ve en çok harcayan cihaz telefonlara gelir.')),
+      sw));
 }

@@ -3261,3 +3261,122 @@ button.support-opt { font: inherit; text-align: left; cursor: pointer; width: 10
   box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--tone) 55%, transparent), 0 6px 18px -8px color-mix(in srgb, var(--tone) 80%, transparent);
 }
 @media (prefers-reduced-motion: reduce) { .icon .i-body, .icon .i-dot { transition: none; } }
+
+/* ---- Icon looks (js/icons.js LOOKS, chosen in Customize › Temalar › Simgeler) ----
+   Same drawings; each look sets the line, the body and the texture. The amber dot still marks "on". */
+.icon { --ic-neon: #7DF9FF; --ic-neon-on: #FF5CDB; --ic-bp: #8CCBFF; --ic-grid: url(#evra-grid); --ic-riso: #7C93FF; }
+:root[data-theme="light"] .icon { --ic-neon: #009DBF; --ic-neon-on: #D4189E; --ic-bp: #1D5FA8; --ic-grid: url(#evra-grid-ink); --ic-riso: #2443D8; }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .icon { --ic-neon: #009DBF; --ic-neon-on: #D4189E; --ic-bp: #1D5FA8; --ic-grid: url(#evra-grid-ink); --ic-riso: #2443D8; }
+}
+.nav-item:not(.active) .icon:is(.ic-neon, .ic-blueprint, .ic-riso) { opacity: 0.72; }
+
+/* Neon: a glowing tube, no body; magenta when on. */
+.icon.ic-neon .i-body { opacity: 0 !important; }
+.icon.ic-neon .i-line { stroke: var(--ic-neon); }
+.icon.ic-neon { filter: drop-shadow(0 0 1.2px var(--ic-neon)) drop-shadow(0 0 4px color-mix(in srgb, var(--ic-neon) 55%, transparent)); }
+:is(.device.is-on .device-icon, .nav-item.active) .icon.ic-neon { --ic-neon: var(--ic-neon-on); }
+
+/* Vitray: coloured glass panes held by a lead line; the glass glows when on. */
+.icon.ic-glass .i-body { fill: url(#evra-stain); opacity: 0.62 !important; }
+.icon.ic-glass:has(.i-body) .i-line { stroke: var(--text); stroke-width: 2.1; }
+.device:not(.is-on) .device-icon .icon.ic-glass .i-body { opacity: 0.4 !important; }
+:is(.device.is-on .device-icon, .nav-item.active) .icon.ic-glass .i-body { opacity: 1 !important; }
+.device.is-on .device-icon .icon.ic-glass { filter: drop-shadow(0 0 4px rgb(245 166 35 / 0.5)); }
+
+/* Mavi plan: a thin technical line over graph paper. */
+.icon.ic-blueprint .i-line { stroke: var(--ic-bp); stroke-width: 1.35; }
+.icon.ic-blueprint .i-body { fill: var(--ic-grid); opacity: 0.75 !important; }
+.device:not(.is-on) .device-icon .icon.ic-blueprint .i-body { opacity: 0.35 !important; }
+:is(.device.is-on .device-icon, .nav-item.active) .icon.ic-blueprint .i-body { opacity: 1 !important; }
+.device.is-on .device-icon .icon.ic-blueprint .i-line { stroke-width: 1.6; }
+
+/* Riso baskı: two inks slightly out of register, with grain. */
+.icon.ic-riso .i-line { stroke: var(--ic-riso); stroke-width: 1.9; }
+.icon.ic-riso .i-body { fill: #FF4F9A; opacity: 0.85 !important; transform: translate(1.2px, 1.1px); filter: url(#evra-grain); }
+.device:not(.is-on) .device-icon .icon.ic-riso .i-body { opacity: 0.3 !important; }
+:is(.device.is-on .device-icon, .nav-item.active) .icon.ic-riso .i-body { opacity: 0.95 !important; }
+
+/* Mürekkep: a brush line and an indigo wash; the "on" mark is a vermilion seal. */
+.icon.ic-ink .i-line { stroke-width: 2; filter: url(#evra-brush); }
+.icon.ic-ink .i-body { fill: #4C6EF5; opacity: 0.35 !important; filter: url(#evra-wash); }
+.device:not(.is-on) .device-icon .icon.ic-ink .i-body { opacity: 0.12 !important; }
+:is(.device.is-on .device-icon, .nav-item.active) .icon.ic-ink .i-body { opacity: 0.75 !important; }
+.icon.ic-ink .i-dot { fill: #D9412B; }
+
+/* The look picker. */
+.cz-looks { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.cz-look { display: grid; gap: 8px; justify-items: start; padding: 10px; border-radius: var(--radius-md, 14px); background: var(--card-2); border: 1.5px solid transparent; color: var(--text); cursor: pointer; text-align: left; }
+.cz-look.active { border-color: var(--accent); }
+.cz-look-icons { display: flex; gap: 6px; }
+.cz-look-icons .device { background: none; border: 0; box-shadow: none; padding: 0; }
+.cz-look-icons .device-icon { width: 34px; height: 34px; border-radius: 11px; background: var(--card); }
+
+/* ---- v137: Şimdi dikkat, Zamanla, Kurulum sihirbazı, Ara ---- */
+.attention { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; margin-bottom: var(--gap, 16px); box-shadow: var(--shadow); }
+.attention-title { display: flex; align-items: center; gap: 8px; font-size: 15px; margin: 0 0 8px; }
+.att-row { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--card-2); border-left: 4px solid var(--accent); }
+.att-row + .att-row { margin-top: 6px; }
+.att-row.bad { border-left-color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, var(--card-2)); }
+.att-row.warn { border-left-color: var(--warn); }
+.att-row.info { border-left-color: var(--accent); }
+.att-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; color: inherit; text-decoration: none; }
+.att-icon { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; background: var(--card); }
+.att-row.bad .att-icon { color: var(--danger); }
+.att-row.warn .att-icon { color: var(--warn); }
+.att-text { display: flex; flex-direction: column; min-width: 0; }
+.att-text small { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.att-hide { flex: none; opacity: 0.6; }
+.att-hide:hover { opacity: 1; }
+
+.sched-list { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.sched-row { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--card-2); }
+.sched-time { font-size: 18px; font-variant-numeric: tabular-nums; }
+.sched-act { font-size: 12px; font-weight: 650; padding: 3px 9px; border-radius: 99px; background: var(--card); color: var(--muted); }
+.sched-act.on { color: var(--accent); }
+.sched-new summary { cursor: pointer; display: inline-flex; align-items: center; gap: 6px; font-weight: 650; color: var(--accent); padding: 6px 0; }
+.sched-form { display: flex; flex-direction: column; gap: 12px; padding-top: 8px; }
+.sched-field { display: flex; flex-direction: column; gap: 6px; }
+.sched-field > span { font-size: 13px; color: var(--muted); }
+.sched-input { max-width: 140px; font-size: 18px; }
+.sched-days { display: flex; flex-wrap: wrap; gap: 6px; }
+.day-chip { min-width: 44px; min-height: 40px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--muted); font-weight: 650; }
+.day-chip.active { background: var(--accent-fill, var(--accent)); color: var(--accent-fill-ink, #fff); border-color: transparent; }
+.sched-presets { display: flex; gap: 12px; }
+.sched-presets .link.active { font-weight: 700; text-decoration: underline; }
+.sched-form > .btn { align-self: flex-start; }
+
+.setup-steps { list-style: none; display: flex; gap: 6px; padding: 0; margin: 0 0 14px; flex-wrap: wrap; }
+.setup-steps li { display: flex; align-items: center; gap: 6px; padding: 6px 12px 6px 6px; border-radius: 99px; background: var(--card-2); color: var(--muted); font-size: 13px; font-weight: 650; }
+.setup-steps li > span { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--card); font-size: 12px; }
+.setup-steps li.active { color: var(--text); background: var(--card); box-shadow: var(--shadow); }
+.setup-steps li.active > span, .setup-steps li.done > span { background: var(--accent); color: #fff; }
+.setup-label { display: block; margin: 12px 0 6px; font-size: 13px; }
+.setup-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.setup-add { display: flex; gap: 8px; margin-top: 12px; }
+.setup-add .input { flex: 1; min-width: 0; }
+.setup-devices { display: flex; flex-direction: column; gap: 8px; }
+.setup-device { display: grid; grid-template-columns: auto 1fr minmax(120px, 40%); gap: 8px; align-items: center; padding: 8px; border-radius: var(--radius-sm); background: var(--card-2); }
+.setup-device.missing { outline: 2px dashed var(--warn); outline-offset: -2px; }
+.setup-dev-icon { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--card); }
+.setup-rules { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
+.setup-rule { display: flex; gap: 10px; align-items: flex-start; padding: 10px; border-radius: var(--radius-sm); background: var(--card-2); cursor: pointer; }
+.setup-rule input { width: 20px; height: 20px; margin-top: 2px; flex: none; accent-color: var(--accent); }
+.setup-rule span { display: flex; flex-direction: column; gap: 2px; }
+.setup-next { padding-left: 20px; line-height: 1.7; }
+.setup-nav { justify-content: space-between; margin-top: 14px; }
+@media (max-width: 560px) { .setup-device { grid-template-columns: auto 1fr; } .setup-device select { grid-column: 1 / -1; } }
+
+.search-overlay { position: fixed; inset: 0; z-index: 1000; background: rgb(0 0 0 / 0.45); display: flex; justify-content: center; align-items: flex-start; padding: 10vh 12px 12px; }
+.search-box { width: min(620px, 100%); max-height: 75vh; display: flex; flex-direction: column; background: var(--card); color: var(--text); border-radius: var(--radius); box-shadow: 0 20px 60px rgb(0 0 0 / 0.35); overflow: hidden; }
+.search-field { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.search-input { flex: 1; min-width: 0; border: 0; background: transparent; color: inherit; font-size: 17px; outline: none; }
+.search-list { list-style: none; margin: 0; padding: 6px; overflow-y: auto; }
+.search-item { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: var(--radius-sm); cursor: pointer; }
+.search-item.active { background: var(--card-2); }
+.search-icon { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; background: var(--card-2); }
+.search-item.active .search-icon { background: var(--card); }
+.search-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.search-text small, .search-kind { color: var(--muted); }
+.search-kind { flex: none; font-size: 12px; }
+.search-empty { padding: 16px; text-align: center; }

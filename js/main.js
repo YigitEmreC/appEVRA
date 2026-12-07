@@ -14,6 +14,9 @@ import { renderHome } from './views/home.js';
 import { renderRemotes } from './views/remotes.js';
 import { renderEnergy } from './views/energy.js';
 import { renderHistory } from './views/history.js';
+import { renderSetup } from './views/setup.js';
+import { openSearch, searchKeys } from './search.js';
+import { startEnergyReport } from './energy-report.js';
 import { renderAutomations } from './views/automations.js';
 import { renderSettings } from './views/settings.js';
 import { renderDevices } from './views/devices.js';
@@ -52,6 +55,7 @@ const VIEWS = [
   { id: 'automations', label: 'Otomasyonlar', short: 'Otomasyon', icon: 'robot', render: renderAutomations, title: 'Otomasyonlar' },
   { id: 'energy', label: 'Enerji', icon: 'bolt', render: renderEnergy, title: 'Enerji ve iklim', mobile: false },
   { id: 'history', label: 'Olay geçmişi', icon: 'clock', render: renderHistory, title: 'Olay geçmişi', nav: false },
+  { id: 'setup', label: 'Kurulum sihirbazı', icon: 'sparkle', render: renderSetup, title: 'Kurulum sihirbazı', nav: false },
   { id: 'cameras', label: 'Kameralar', icon: 'camera', render: renderCameras, title: 'Kameralar', mobile: false },
   { id: 'remotes', label: 'Kumandalar', icon: 'remote', render: renderRemotes, title: 'Kumandalar', mobile: false },
   { id: 'chat', label: 'EvrAI', icon: 'devil', render: renderChat, title: 'EvrAI' },
@@ -73,6 +77,8 @@ themeBtn.addEventListener('click', () => setPrefs({ theme: effectiveTheme() === 
 // screen" starts moving mode; while moving, this button reads "Done" and a
 // "Customize" button next to it goes back to the panel.
 const customBtn = h('button', { class: 'theme-btn custom-btn', type: 'button' });
+const searchBtn = h('button', { class: 'theme-btn search-btn', type: 'button', 'aria-label': 'Ara (Ctrl+K)', title: 'Ara (Ctrl+K)', 'aria-haspopup': 'dialog', onclick: () => openSearch() }, icon('search', 18));
+searchKeys();
 customBtn.addEventListener('click', () => { if (isEditing()) setEditing(false); else openPanel(); });
 const backBtn = h('button', { class: 'theme-btn cz-back-btn', type: 'button', hidden: true, title: 'Özelleştir\'e dön', 'aria-label': 'Özelleştir\'e dön' },
   h('span', { class: 'custom-btn-icon' }, icon('palette', 16)), h('span', null, 'Özelleştir'));
@@ -127,7 +133,7 @@ function layoutHeader() {
   for (const [id, el] of Object.entries(parts)) { el.dataset.id = id; el.hidden = !editing && isHidden(header, id); }
   const order = ordered(HEADER_ITEMS, header).map((i) => i.id);
   topLeft.replaceChildren(...order.filter((id) => id === 'title' || id === 'clock').map((id) => parts[id]));
-  topRight.replaceChildren(...order.filter((id) => id === 'mode' || id === 'status').map((id) => parts[id]), backBtn, customBtn);
+  topRight.replaceChildren(...order.filter((id) => id === 'mode' || id === 'status').map((id) => parts[id]), searchBtn, backBtn, customBtn);
   const names = Object.fromEntries(HEADER_ITEMS.map((i) => [i.id, i.label]));
   arrangeable(topLeft, 'header', { whole: true, all: order, names });
   arrangeable(topRight, 'header', { whole: true, all: order, names });
@@ -383,6 +389,7 @@ watchForUpdates();
 startHomeReports();
 // EvrAI's evening summary (Premium), sent by an open screen when its smart alert fires (js/ai-summary.js).
 startAiSummary();
+startEnergyReport();
 // Camera clips older than the chosen days are deleted from the Pi (views/cameras.js).
 startCameraHousekeeping();
 // Wall panels: the screen stays on while Evra is open, when chosen in Settings (js/screen.js).

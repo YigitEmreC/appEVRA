@@ -424,11 +424,11 @@ export function createLiveBackend(hassUrl) {
     },
     // How much an energy sensor counted in this day / month (Home Assistant's long-term statistics),
     // in kWh; null when it has none. One question per sensor, at the same time.
-    async energyUse(ids, period) {
+    async energyUse(ids, period, offset = 0) {
       const out = {};
       await Promise.all(ids.map(async (id) => {
         try {
-          const r = await send({ type: 'recorder/statistic_during_period', statistic_id: id, calendar: { period }, types: ['change'], units: { energy: 'kWh' } }, 20000);
+          const r = await send({ type: 'recorder/statistic_during_period', statistic_id: id, calendar: offset ? { period, offset } : { period }, types: ['change'], units: { energy: 'kWh' } }, 20000);
           out[id] = Number.isFinite(r?.change) ? r.change : null;
         } catch { out[id] = null; }
       }));

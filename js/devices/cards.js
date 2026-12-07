@@ -285,9 +285,11 @@ function coverCard({ device, ids, cleanup, title, iconName }) {
     pos.set(store.get(id)?.attributes?.current_position ?? null);
     store.call('cover', 'set_cover_position', id, { position: v });
   } });
+  // Jaluzi: the slats' angle, when the motor reports one (0 closed, 100 fully open).
+  const tilt = slider({ label: 'Lamel açısı', min: 0, max: 100, onCommit: (v) => store.call('cover', 'set_cover_tilt_position', id, { tilt_position: v }) });
   const c = deviceCard({ title, iconName, tone: TONES.cover },
     h('div', { class: 'cover-row' }, openBtn, btn('stop_cover', 'stop', 'Durdur'), closeBtn),
-    pos, footer(device, ids, cleanup));
+    pos, tilt, footer(device, ids, cleanup));
   const update = (s) => {
     const p = s?.attributes?.current_position;
     const moving = s?.state === 'opening' || s?.state === 'closing';
@@ -296,6 +298,9 @@ function coverCard({ device, ids, cleanup, title, iconName }) {
     // Moving: the position comes about once a second, glide over that second; settled: a short glide.
     pos.glide(p ?? null, moving ? 1000 : 350, !isAvailable(s) || blocked);
     pos.hidden = p == null;
+    const t = s?.attributes?.current_tilt_position;
+    tilt.glide(t ?? null, 350, !isAvailable(s) || blocked);
+    tilt.hidden = t == null;
     if (!moving && wasMoving) goal = null;
     wasMoving = moving;
     const to = goal != null ? ` → %${goal}` : '';

@@ -326,3 +326,34 @@ function fieldEl(f, values, changed) {
   return { el: h('label', { class: 'rule-num-row' }, h('span', { class: 'rule-num-label' }, f.label), h('span', { class: 'rule-num-box' }, input, h('span', { class: 'muted' }, f.unit))),
     load: () => { input.value = values[f.key]; } };
 }
+
+// ---- for the setup wizard (views/setup.js): the settings worth switching on in every home ----
+// A door left open, alarms to everyone, the water valve on a leak, a lock that locks itself,
+// stuffy air, and a kettle or siren that switches off by itself.
+const RECOMMEND = {
+  open_too_long: () => true,
+  alarm_notify: () => true,
+  leak_valve: () => true,
+  auto_lock: () => true,
+  co2_high: () => true,
+  auto_off: (kind) => kind === 'kettle' || kind === 'siren',
+};
+
+/** The recommended settings for a device that aren't on yet: [{ rule, values }]. */
+export function recommendedRules(d, kind) {
+  return rulesFor(d, kind).filter((r) => RECOMMEND[r.id]?.(kind) && !exists(ruleId(r, d))).map((r) => {
+    const values = defaults(r.fields(parts(d), kind, d));
+    if (r.id === 'leak_valve') values.valves = [...store.states.keys()].filter(VALVES);
+    return { rule: r, values };
+  });
+}
+
+/** Switches one setting on for a device, with these values. */
+export async function applyRule(rule, d, kind, values) {
+  const b = store.backend;
+  for (const c of rule.conflicts || []) {
+    const cid = `${RULE_PREFIX}${c}_${slugOf(d)}`;
+    if (exists(cid)) await b.deleteAutomation(cid);
+  }
+  await b.saveAutomation(ruleId(rule, d), ruleConfig(rule, d, kind, values));
+}

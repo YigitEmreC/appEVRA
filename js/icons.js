@@ -157,7 +157,25 @@ const BODY = {
 };
 const NS = 'http://www.w3.org/2000/svg';
 
-// The gradient, once per page (every icon's body points at it).
+// The icon looks (Customize › Temalar › Simgeler; css/app.css "Icon looks"). Every icon is the same
+// drawing; a look only changes its line, body, colour and texture. aurora is the default.
+export const LOOKS = [
+  { id: 'aurora', name: 'Aurora' },
+  { id: 'neon', name: 'Neon' },
+  { id: 'glass', name: 'Vitray' },
+  { id: 'blueprint', name: 'Mavi plan' },
+  { id: 'riso', name: 'Riso baskı' },
+  { id: 'ink', name: 'Mürekkep' },
+];
+let look = 'aurora';
+/** Switches every icon on the page (and the ones made later) to a look; previews keep their own. */
+export function setIconLook(id) {
+  look = LOOKS.some((l) => l.id === id) ? id : 'aurora';
+  if (typeof document === 'undefined') return;
+  for (const svg of document.querySelectorAll('svg.icon:not([data-look])')) svg.setAttribute('class', `icon ic-${look}`);
+}
+
+// The gradients, patterns and textures, once per page (the icons' bodies point at them).
 let defsDone = false;
 function ensureDefs() {
   if (defsDone || typeof document === 'undefined') return;
@@ -168,11 +186,28 @@ function ensureDefs() {
   svg.setAttribute('aria-hidden', 'true');
   svg.style.position = 'absolute';
   svg.innerHTML = '<defs><linearGradient id="evra-aurora" x1="0" y1="0" x2="1" y2="1">'
-    + '<stop offset="0" stop-color="#3EE0C0"/><stop offset=".55" stop-color="#5AA9FF"/><stop offset="1" stop-color="#A97CFF"/></linearGradient></defs>';
+    + '<stop offset="0" stop-color="#3EE0C0"/><stop offset=".55" stop-color="#5AA9FF"/><stop offset="1" stop-color="#A97CFF"/></linearGradient>'
+    // Stained glass: hard-edged panes of ruby, amber, emerald and sapphire.
+    + '<linearGradient id="evra-stain" x1="0" y1="0" x2="1" y2="1">'
+    + '<stop offset="0" stop-color="#E5484D"/><stop offset=".3" stop-color="#E5484D"/><stop offset=".3" stop-color="#F5A623"/><stop offset=".5" stop-color="#F5A623"/>'
+    + '<stop offset=".5" stop-color="#2FB57A"/><stop offset=".72" stop-color="#2FB57A"/><stop offset=".72" stop-color="#3E7BFA"/><stop offset="1" stop-color="#7B4FD6"/></linearGradient>'
+    // Blueprint: graph paper inside the shape, light lines (dark theme) and dark ones (light theme).
+    + '<pattern id="evra-grid" width="3" height="3" patternUnits="userSpaceOnUse"><path d="M3 0H0V3" fill="none" stroke="#8CCBFF" stroke-width=".4"/></pattern>'
+    + '<pattern id="evra-grid-ink" width="3" height="3" patternUnits="userSpaceOnUse"><path d="M3 0H0V3" fill="none" stroke="#1D5FA8" stroke-width=".4"/></pattern>'
+    // Risograph: the ink leaves tiny gaps.
+    + '<filter id="evra-grain" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency="1.7" numOctaves="1" seed="3" result="n"/>'
+    + '<feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -1.8 1.6" result="m"/><feComposite in="SourceGraphic" in2="m" operator="in"/></filter>'
+    // Ink: a brush line that wobbles a little, and a wash that bleeds.
+    + '<filter id="evra-brush" x="-10%" y="-10%" width="120%" height="120%"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="5" result="t"/>'
+    + '<feDisplacementMap in="SourceGraphic" in2="t" scale="1.6" xChannelSelector="R" yChannelSelector="G"/></filter>'
+    + '<filter id="evra-wash" x="-20%" y="-20%" width="140%" height="140%"><feTurbulence type="fractalNoise" baseFrequency=".45" numOctaves="2" seed="8" result="t"/>'
+    + '<feDisplacementMap in="SourceGraphic" in2="t" scale="2.2" xChannelSelector="R" yChannelSelector="G" result="d"/><feGaussianBlur in="d" stdDeviation=".45"/></filter>'
+    + '</defs>';
   (document.body || document.documentElement).prepend(svg);
 }
 
-export function icon(name, size = 22) {
+/** An icon. fixedLook: drawn in that look whatever the setting (the look previews). */
+export function icon(name, size = 22, fixedLook) {
   ensureDefs();
   const d = P[name] || P.sparkle;
   const svg = document.createElementNS(NS, 'svg');
@@ -180,7 +215,8 @@ export function icon(name, size = 22) {
   svg.setAttribute('width', size);
   svg.setAttribute('height', size);
   svg.setAttribute('aria-hidden', 'true');
-  svg.setAttribute('class', 'icon');
+  svg.setAttribute('class', `icon ic-${fixedLook || look}`);
+  if (fixedLook) svg.setAttribute('data-look', fixedLook);
   if (!FILLED.has(name) && !(PLAIN.has(name) && !BODY[name])) {
     const body = document.createElementNS(NS, 'path');
     body.setAttribute('d', BODY[name] || d);

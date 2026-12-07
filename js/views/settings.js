@@ -201,6 +201,7 @@ export function renderSettings(root, cleanup, { reconnect, query }) {
     ],
     home: () => [
       h('div', { class: 'shortcut-row' },
+        h('a', { class: 'shortcut', href: '#/setup' }, icon('sparkle', 20), h('span', null, 'Kurulum sihirbazı'), icon('right', 16)),
         h('a', { class: 'shortcut', href: '#/devices?tab=rooms' }, icon('rooms', 20), h('span', null, 'Odalar'), icon('right', 16)),
         h('a', { class: 'shortcut', href: '#/energy' }, icon('chart', 20), h('span', null, 'Enerji ve iklim'), icon('right', 16)),
         h('a', { class: 'shortcut', href: '#/remotes' }, icon('remote', 20), h('span', null, 'Kumandalar'), icon('right', 16)),

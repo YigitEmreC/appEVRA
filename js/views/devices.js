@@ -9,6 +9,7 @@ import { mascot } from '../mascot.js';
 import { card } from '../components.js';
 import { deviceCardFor, kindIcon, kindOf } from '../devices/cards.js';
 import { deviceRules } from '../device-rules.js';
+import { scheduleCard } from '../schedule.js';
 import { roomBadges, roomEntities, roomIcon, roomDevices, floorList, roomsByFloor, addFloor } from '../rooms.js';
 import { ambianceCard } from '../ambiance.js';
 import { coverBox } from './remotes.js';
@@ -507,6 +508,7 @@ function renderDetail(root, cleanup, deviceId) {
       h('div', { class: 'detail-grid' },
         h('div', { class: 'detail-main' }, deviceCardFor(d, local, { detail: true }),
           smart ? card({ title: 'Akıllı ayarlar', iconName: 'sparkle' }, h('p', { class: 'muted small' }, 'Evra bu cihaza şunları ekleyebilir. Uygulama kapalıyken de çalışır.'), h('div', { class: 'rules' }, smart)) : null,
+          scheduleCard(d, deviceName(d)),
           own ? card({ title: 'Cihaz ayarları', iconName: 'gear' }, own) : null, windowBox, groupBox, rfBox),
         h('div', { class: 'detail-side' },
           connectionCard(d, local),

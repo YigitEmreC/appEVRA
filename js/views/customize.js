@@ -9,7 +9,7 @@ import { HOME } from '../config.js';
 import { userDevices, deviceName, sortedAreas } from '../store.js';
 import { SCENES } from '../scenes.js';
 import { h, loadSettings, setPrefs, effectiveTheme, toast } from '../util.js';
-import { icon } from '../icons.js';
+import { icon, LOOKS } from '../icons.js';
 import { toggle } from '../components.js';
 import { FAMILIES, ACCENTS, EFFECTS, BUTTON_COLOURS, BUTTON_ICONS, paletteById, familyOf, variantColour } from '../themes.js';
 import { getCustom, setCustom, replaceCustom, resetCustom, skyFor, withFlag, LAYOUT_KEYS, BUTTON_KEYS, SECTIONS, INDICATORS, HEADER_ITEMS } from '../custom.js';
@@ -159,6 +159,7 @@ function themeTab() {
     group('Açık ya da koyu', null, choice('Açık ya da koyu', [['light', 'Açık', 'sun'], ['dark', 'Koyu', 'moon'], ['auto', 'Otomatik', 'auto']], theme, (v) => setPrefs({ theme: v }))),
     group('Hareketli temalar', 'Efektler her şeyin arkasında yavaşça süzülür, Evra web sitesindeki gibi. Kartın altındaki noktalar aynı temanın başka renkleri.', h('div', { class: 'cz-palettes' }, themeCards(c, dark, true))),
     group('Sabit temalar', 'Her temanın açık ve koyu hali var. Alarmlar kırmızı, ısıtma kehribar renginde kalır.', h('div', { class: 'cz-palettes' }, themeCards(c, dark, false))),
+    group('Simgeler', 'Uygulamadaki bütün simgelerin çizim stili. Kapalı cihaz sade, açık cihaz renkli ve noktalı görünür.', h('div', { class: 'cz-looks' }, iconLooks(c))),
     group('Arka plan efektleri', 'Kullandığınız temaya efekt ekleyin ya da çıkarın. Bir tema seçmek kendi efektlerini geri getirir.', effects,
       ...pick('Yoğunluk', 'skyStrength', [['subtle', 'Hafif'], ['normal', 'Normal'], ['strong', 'Güçlü']]),
       ...pick('Hareket', 'skyMotion', [['still', 'Durgun'], ['calm', 'Sakin'], ['normal', 'Canlı']], 'Durgun, resmi korur ama hareketini durdurur.')),
@@ -169,8 +170,19 @@ function themeTab() {
       ...pick('Yazı boyutu', 'size', [['small', 'Daha küçük'], ['normal', 'Normal'], ['large', 'Daha büyük']])),
     group('Kutular', null, switchRow('Açık cihazların kutusunu renklendir', 'Açık bir cihaz kutusunu kendi rengiyle doldurur.', c.glow, (on) => setCustom({ glow: on }, { rerender: false }))),
     h('div', { class: 'btn-row cz-foot' },
-      h('button', { class: 'btn ghost', type: 'button', onclick: () => resetCustom(['palette', 'accent', 'background', 'effects', 'skyStrength', 'skyMotion', 'corners', 'density', 'size', 'glow']) }, icon('refresh', 16), 'Temayı sıfırla')),
+      h('button', { class: 'btn ghost', type: 'button', onclick: () => resetCustom(['palette', 'accent', 'background', 'effects', 'skyStrength', 'skyMotion', 'corners', 'density', 'size', 'glow', 'icons']) }, icon('refresh', 16), 'Temayı sıfırla')),
   ];
+}
+
+// The icon looks (js/icons.js LOOKS), each shown with a few of the home's icons, on and off.
+function iconLooks(c) {
+  return LOOKS.map((l) => {
+    const on = (c.icons || 'aurora') === l.id;
+    const sample = (name, lit) => h('span', { class: `device${lit ? ' is-on' : ''}` }, h('span', { class: 'device-icon' }, icon(name, 22, l.id)));
+    return h('button', { type: 'button', class: `cz-look${on ? ' active' : ''}`, 'aria-pressed': String(on), onclick: () => setCustom({ icons: l.id }, { rerender: false }) },
+      h('span', { class: 'cz-look-icons' }, sample('bulb', true), sample('lock', false), sample('curtain', true), sample('plug', false)),
+      h('span', { class: 'cz-palette-name' }, on ? icon('check', 14) : null, l.name));
+  });
 }
 
 /**
