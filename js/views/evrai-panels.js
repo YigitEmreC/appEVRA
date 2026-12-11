@@ -61,10 +61,10 @@ const HABIT_ICON = { light: 'bulb', switch: 'plug', cover: 'blind', fan: 'fan' }
 
 /** Opens the habit suggestions. onCount(n) hears how many are still waiting. */
 export function openHabits({ onCount } = {}) {
-  const p = sidePanel({ title: 'Alışkanlık önerileri', iconName: 'info' });
+  const p = sidePanel({ title: 'Alışkanlık önerileri', iconName: 'sparkle' });
   const intro = h('p', { class: 'muted small' },
-    'EvrAI son iki haftada evinizde neyin hangi saatlerde açılıp kapandığına bakar ve çoğu gün aynı saatte yaptığınız şeyleri otomasyon olarak önerir. ',
-    'Onaylarsanız normal bir otomasyon olarak kaydedilir; Otomasyonlar sekmesinden değiştirip silebilirsiniz. Hesap bu cihazda yapılır, hiçbir yere gönderilmez.');
+    'Son iki haftada çoğu gün aynı saatte kendi elinizle açıp kapattıklarınız. Otomasyonların yaptıkları sayılmaz. ',
+    'Onaylarsanız otomasyon olarak kaydedilir; Otomasyonlar’dan değiştirip silebilirsiniz. Hesap bu cihazda yapılır, hiçbir yere gönderilmez.');
   const list = h('div', { class: 'habit-list', 'aria-live': 'polite' });
   const foot = h('div', { class: 'habit-foot' });
   p.body.append(intro, list, foot);

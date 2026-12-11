@@ -3380,3 +3380,8 @@ button.support-opt { font: inherit; text-align: left; cursor: pointer; width: 10
 .search-text small, .search-kind { color: var(--muted); }
 .search-kind { flex: none; font-size: 12px; }
 .search-empty { padding: 16px; text-align: center; }
+
+/* Habit cards: never wider than the panel; the small clock without its fill (a blob at 13px). */
+.habit-card, .habit-titles, .habit-card p { min-width: 0; overflow-wrap: anywhere; }
+.evrai-panel .cz-body { min-width: 0; overflow-x: hidden; }
+.habit-when .i-body, .habit-when .i-dot { display: none; }

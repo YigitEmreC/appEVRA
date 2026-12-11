@@ -1,6 +1,6 @@
 // Keeps the app's own files cached so it opens instantly and even without a
 // connection. Home Assistant data is never cached.
-const CACHE = 'evra-v138';
+const CACHE = 'evra-v140';
 const SHELL = [
   './', './index.html', './manifest.webmanifest', './css/app.css', './icons/icon.svg',
   './js/boot.js', './js/main.js', './js/config.js', './js/catalog.js', './js/catalog-details.js', './js/weather.js', './js/views/location-ui.js', './js/appdata.js', './js/rooms.js', './js/home-model.js', './js/mascot-puppet.js', './js/ir.js', './js/rf-cover.js', './js/cover-group.js',

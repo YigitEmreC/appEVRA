@@ -31,7 +31,8 @@ const SERVICE = {
 };
 const VERB = { on: 'açılsın', off: 'kapansın', open: 'açılsın', close: 'kapansın' };
 const DONE = { on: 'açılmış', off: 'kapanmış', open: 'açılmış', close: 'kapanmış' };
-const WHEN = { daily: 'Her gün', weekdays: 'Hafta içi her gün', weekend: 'Hafta sonları' };
+const WHEN = { daily: 'Her gün', weekdays: 'Hafta içi', weekend: 'Hafta sonu' };
+const PAIR_GAP = 90; // an "on" and an "off" closer than this (minutes) is a pattern, not a habit to schedule
 
 const pad = (n) => String(n).padStart(2, '0');
 const hhmm = (m) => `${pad(Math.floor(m / 60) % 24)}:${pad(m % 60)}`;
@@ -63,15 +64,15 @@ function candidates() {
   }).slice(0, MAX_ENTITIES);
 }
 
-/** Switchings of one entity: [{ action, t, m (minute of the day), day, weekend }]. */
-function switchings(id, rows) {
+/** Switchings of one entity: [{ action, t, m (minute of the day), day, weekend }]. auto: times (ms) an automation switched it. */
+function switchings(id, rows, auto = []) {
   const dom = id.split('.')[0];
   const out = [];
   let prev = null;
   for (const [iso, state] of rows) {
     const kind = ON[dom].includes(state) ? 'up' : OFF[dom].includes(state) ? 'down' : null;
     // Only real switchings: not the first row, not coming back from "unavailable".
-    if (kind && prev && prev !== kind) {
+    if (kind && prev && prev !== kind && !auto.some((t) => Math.abs(t - Date.parse(iso)) < 3000)) {
       const d = new Date(iso);
       const action = dom === 'cover' ? (kind === 'up' ? 'open' : 'close') : (kind === 'up' ? 'on' : 'off');
       out.push({ action, t: d.getTime(), m: d.getHours() * 60 + d.getMinutes(), day: dayKey(d), weekend: isWeekend(d) });
@@ -146,6 +147,41 @@ function covered(configs, id, service, minute) {
   });
 }
 
+/** When automations and scripts switched these entities: { id: [ms] } (from the logbook's context). */
+async function automatedTimes(ids, start, end) {
+  const out = {};
+  try {
+    const rows = await store.backend.fetchLogbook?.(ids, start, end) || [];
+    for (const r of rows) {
+      const byMachine = ['automation', 'script'].includes(r.context_domain) || ['automation_triggered', 'script_started'].includes(r.context_event_type);
+      if (byMachine && r.entity_id) (out[r.entity_id] ||= []).push(Number(r.when) * 1000);
+    }
+  } catch { /* without the logbook every change counts, as before */ }
+  return out;
+}
+
+/**
+ * Entities that are never a habit: those Evra's own automations drive (smart settings, schedules),
+ * those an automation switches when someone leaves or comes home (person, device_tracker, zone),
+ * and cameras with their plugs (they follow who is home, not the clock).
+ */
+const PRESENCE = /"(?:person|device_tracker)\.|"(?:trigger|platform)":"zone"/;
+const CAMERA = /kamera|camera|\bcam\b/i;
+function driven(configs) {
+  const ids = new Set();
+  for (const cfg of configs) {
+    if (!String(cfg.id || '').startsWith('evra') && !PRESENCE.test(JSON.stringify([cfg.triggers ?? cfg.trigger ?? [], cfg.conditions ?? cfg.condition ?? []]))) continue;
+    for (const m of JSON.stringify(cfg.actions ?? cfg.action ?? []).matchAll(/"((?:light|switch|cover|fan)\.[a-z0-9_]+)"/g)) ids.add(m[1]);
+  }
+  return ids;
+}
+function isCamera(id) {
+  const e = store.entities.get(id);
+  const dev = e?.device_id && store.devices.get(e.device_id);
+  if (dev && [...store.entities.values()].some((x) => x.device_id === dev.id && x.entity_id.startsWith('camera.'))) return true;
+  return CAMERA.test(`${id} ${store.get(id)?.attributes?.friendly_name || ''} ${dev?.name_by_user || dev?.name || ''}`);
+}
+
 async function automationConfigs() {
   const out = [];
   await Promise.all(store.all('automation').map(async (s) => {
@@ -201,17 +237,20 @@ export async function findHabits(now = Date.now()) {
   const ids = candidates();
   if (!ids.length) return { habits: [], days: 0 };
   const start = new Date(now - DAYS * DAY_MS).toISOString();
-  const [history, configs] = await Promise.all([store.backend.fetchHistory(ids, start, new Date(now).toISOString()), automationConfigs()]);
+  const end = new Date(now).toISOString();
+  const [history, configs, auto] = await Promise.all([store.backend.fetchHistory(ids, start, end), automationConfigs(), automatedTimes(ids, start, end)]);
+  const skipIds = driven(configs);
   const mem = memory(await loadData(KEY));
   const skip = new Set([...mem.declined, ...mem.approved]);
   const habits = [];
   let longest = 0;
   for (const id of ids) {
+    if (skipIds.has(id) || isCamera(id)) continue;
     const rows = (history[id] || []).filter((r) => Array.isArray(r) && r[0]);
     if (rows.length < MIN_DAYS * 2) continue;
     const days = daysSeen(Date.parse(rows[0][0]), now);
     longest = Math.max(longest, days.length);
-    const events = switchings(id, rows);
+    const events = switchings(id, rows, auto[id]);
     for (const action of new Set(events.map((e) => e.action))) {
       let left = events.filter((e) => e.action === action);
       // Up to two habits per entity and action (say on at 07:00 and again at 18:00).
@@ -227,6 +266,9 @@ export async function findHabits(now = Date.now()) {
       }
     }
   }
-  habits.sort((a, b) => b.score - a.score);
-  return { habits, days: longest };
+  // "On at 12:05, off at 12:55": something switches it in bursts (a camera, a pump), not a daily habit.
+  const tight = (x) => habits.some((y) => y !== x && y.entity_id === x.entity_id && y.action !== x.action && circ(y.minute, x.minute) < PAIR_GAP);
+  const kept = habits.filter((x) => !tight(x));
+  kept.sort((a, b) => b.score - a.score);
+  return { habits: kept, days: longest };
 }
