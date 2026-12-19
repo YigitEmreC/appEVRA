@@ -1069,22 +1069,37 @@ a.list-row:hover { background: var(--card-2); }
 .hm-layer > *, .hm-loose .hm-dot { pointer-events: auto; }
 .hm-c-light { --cc: #f5a524; } .hm-c-power { --cc: #1fa392; } .hm-c-sensor { --cc: #7a5be0; } .hm-c-heat { --cc: #e0614f; }
 .hm-c-security { --cc: #2f9e5f; } .hm-c-cover { --cc: #d0568f; } .hm-c-water { --cc: #1e9bd7; } .hm-c-appliance { --cc: #8a6cf0; } .hm-c-hub { --cc: #3d6fd9; }
-.hm-dot {
-  position: absolute; width: var(--dot); height: var(--dot); margin: calc(var(--dot) / -2) 0 0 calc(var(--dot) / -2); padding: 0;
-  display: grid; place-items: center; border-radius: 50%; border: 2px solid #fff; color: #fff; cursor: pointer; font: inherit;
-  background: var(--cc); box-shadow: 0 0 0 3px color-mix(in srgb, var(--cc) 30%, transparent), 0 4px 14px -2px color-mix(in srgb, var(--cc) 75%, transparent);
-  transition: transform 0.25s var(--spring, ease), opacity 0.3s, filter 0.3s, background 0.3s;
+/* A room's devices: one frosted tray just above the room's name. */
+.hm-tray {
+  position: absolute; transform: translate(-50%, calc(-100% - 1.1em)); z-index: 1;
+  display: flex; flex-wrap: wrap-reverse; justify-content: center; gap: 4px; padding: 4px; width: max-content;
+  border-radius: 14px; font-size: clamp(10px, 1.9cqw, 12.5px);
+  background: color-mix(in srgb, var(--card) 62%, transparent); border: 1px solid color-mix(in srgb, var(--line-strong) 60%, transparent);
+  box-shadow: 0 6px 16px -8px rgb(0 0 0 / 0.35); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
 }
-.hm-dot > .icon { width: 56%; height: 56%; }
+.hm-tray:hover, .hm-tray:focus-within { z-index: 5; }
+.hm-tray .hm-dot { --dot: clamp(21px, 4.4cqw, 29px); }
+/* Off: a light chip with a coloured icon. On: filled with its colour. */
+.hm-dot {
+  position: relative; flex: none; width: var(--dot); height: var(--dot); padding: 0;
+  display: grid; place-items: center; border-radius: 50%; cursor: pointer; font: inherit;
+  color: var(--cc); background: color-mix(in srgb, var(--cc) 16%, var(--card)); border: 1.5px solid color-mix(in srgb, var(--cc) 40%, transparent);
+  box-shadow: 0 2px 5px -2px rgb(0 0 0 / 0.3);
+  transition: transform 0.25s var(--spring, ease), opacity 0.3s, filter 0.3s, background 0.3s, color 0.3s;
+}
+.hm-dot > .icon { width: 58%; height: 58%; }
+.hm-dot[data-tone="on"], .hm-dot[data-tone="warn"], .hm-dot[data-tone="alarm"] {
+  color: #fff; background: var(--cc); border-color: transparent;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--cc) 25%, transparent), 0 3px 10px -2px color-mix(in srgb, var(--cc) 70%, transparent);
+}
 .hm-dot:hover, .hm-dot:focus-visible { transform: scale(1.16); z-index: 3; }
 .hm-dot > .icon { pointer-events: none; }
 .hm-dot:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-.hm-dot[data-tone="off"] { background: color-mix(in srgb, var(--cc) 60%, #4b5563); box-shadow: 0 0 0 3px color-mix(in srgb, var(--cc) 14%, transparent), 0 3px 8px -3px rgb(0 0 0 / 0.4); }
-.hm-dot[data-tone="offline"] { background: #8a909b; opacity: 0.7; box-shadow: none; }
+.hm-dot[data-tone="offline"] { color: var(--muted); border: 1.5px dashed var(--line-strong); opacity: 0.65; box-shadow: none; }
 .hm-dot[data-tone="warn"] { --cc: #f08a24; }
 .hm-dot[data-tone="alarm"] { --cc: var(--danger); }
 .hm-ring { position: absolute; inset: -6px; border-radius: 50%; border: 2px solid var(--cc); opacity: 0; pointer-events: none; }
-.hm-dot[data-tone="on"] .hm-ring, .hm-dot[data-tone="warn"] .hm-ring { animation: hm-ping 2.6s var(--d, 0s) ease-out infinite; }
+.hm-dot[data-tone="warn"] .hm-ring { animation: hm-ping 2.6s var(--d, 0s) ease-out infinite; }
 .hm-dot[data-tone="alarm"] .hm-ring { animation: hm-ping 1s ease-out infinite; }
 @keyframes hm-ping { 0% { opacity: 0.85; transform: scale(0.8); } 75%, 100% { opacity: 0; transform: scale(1.7); } }
 .hm-dot.dim { opacity: 0.22; filter: grayscale(0.7); }
@@ -1095,7 +1110,7 @@ a.list-row:hover { background: var(--card-2); }
   opacity: 0; pointer-events: none; transition: opacity 0.15s, transform 0.15s;
 }
 .hm-dot:hover .hm-tip, .hm-dot:focus-visible .hm-tip { opacity: 1; transform: translate(-50%, 0); }
-.hm-more { --cc: #64748b; font-size: 12px; font-weight: 750; }
+.hm-more { --cc: #64748b; font-size: 11px; font-weight: 750; }
 .hm-label {
   position: absolute; transform: translate(-50%, -50%); max-width: 46%;
   display: inline-flex; align-items: baseline; gap: 0.4em; padding: 0.32em 0.8em; border-radius: 999px; z-index: 2;
@@ -1117,7 +1132,7 @@ a.list-row:hover { background: var(--card-2); }
   color: var(--text); background: var(--card); border: 1px solid var(--line-strong); box-shadow: var(--shadow);
 }
 .hm-loose { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 8px; font-size: 13px; color: var(--muted); }
-.hm-loose .hm-dot { position: relative; margin: 0; --dot: 28px; }
+.hm-loose .hm-dot { --dot: 28px; }
 .hm-loose .link { margin-left: auto; }
 .hm-empty { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 22px; text-align: center; color: var(--muted); border: 1px dashed var(--line-strong); border-radius: var(--radius); }
 .device.flash { animation: tile-flash 1.6s ease-out; }

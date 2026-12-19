@@ -36,7 +36,6 @@ const ZS = 0.82;                  // isometric height scale
 const T = 0.16;                   // wall thickness
 const H_BACK = 1.3, H_IN = 0.9, H_FRONT = 0.2;
 const DEPTH = 4.2;                // depth of a row of rooms
-const MARKER_Z = 0.95;            // markers float at this height
 const M = 0.14;                   // furniture keeps this far from the walls
 
 const proj = (x, y, z = 0) => [(x - y) * CX * U, ((x + y) * 0.5 - z * ZS) * U];
@@ -685,21 +684,18 @@ export function deviceTone(device, kind = kindOf(device)) {
   return { tone: 'off', text: '' };
 }
 
-// Marker spots inside a room: rows across the back half (the room's label sits in the
-// middle of its floor), then one row near the front when there are many.
-function spots(r, n) {
-  if (!n) return [];
-  const cap = Math.max(1, Math.floor((r.w - 0.9) / 0.78));
-  const rows = [r.y + 0.6, r.y + r.d * 0.36, r.y + r.d - 0.55];
-  const x0 = r.x + 0.5, x1 = r.x + r.w - 0.5;
-  const out = [];
-  let left = n;
-  for (let i = 0; i < rows.length && left > 0; i++) {
-    const k = i === rows.length - 1 ? left : Math.min(cap, left);
-    for (let j = 0; j < k; j++) out.push([x0 + ((x1 - x0) / k) * (j + 0.5) + (i === 1 ? 0.2 : 0), rows[i]]);
-    left -= k;
-  }
-  return out;
+/** The same device added twice (e.g. through two integrations) shows once: same name and kind,
+ *  in the same room or without a room. A copy in a room wins over a roomless one. */
+export function uniqueDevices(devices) {
+  const seen = new Map(); // "name|kind" -> rooms it is already shown in
+  return [...devices].sort((a, b) => !a.area_id - !b.area_id).filter((d) => {
+    const key = `${deviceName(d).trim().toLocaleLowerCase('tr')}|${kindOf(d)}`;
+    if (!seen.has(key)) seen.set(key, new Set());
+    const rooms = seen.get(key);
+    if (rooms.has(d.area_id || null) || (!d.area_id && rooms.size)) return false;
+    rooms.add(d.area_id || null);
+    return true;
+  });
 }
 
 // Short names for the floor list: 2, 1, Z (ground), B (basement).
@@ -835,16 +831,14 @@ export function homeModel({ rooms, devices, loose = [], selected = 'all', onPick
   for (const r of plan.rects) {
     const devs = byRoom.get(r.id);
     const shownDevs = devs.length > MAX ? devs.slice(0, MAX - 1) : devs;
-    const places = spots(r, shownDevs.length + (devs.length > MAX ? 1 : 0));
-    shownDevs.forEach((d, i) => {
-      const [left, top] = pct(places[i][0], places[i][1], MARKER_Z);
-      layer.append(dot(d, i, `left:${left.toFixed(2)}%;top:${top.toFixed(2)}%`, r.id));
-    });
-    if (devs.length > MAX) {
-      const [left, top] = pct(places[MAX - 1][0], places[MAX - 1][1], MARKER_Z);
-      layer.append(h('button', { type: 'button', class: 'hm-dot hm-more', style: `left:${left.toFixed(2)}%;top:${top.toFixed(2)}%`, onclick: () => onPick?.(r.id), 'aria-label': `${r.name}: ${devs.length - MAX + 1} cihaz daha` }, `+${devs.length - MAX + 1}`));
-    }
     const [lx, ly] = pct(r.x + r.w / 2, r.y + r.d / 2, 0);
+    // The room's devices in one tidy tray just above its name, not scattered over the furniture.
+    if (devs.length) {
+      const width = pct(r.x + r.w, r.y, 0)[0] - pct(r.x, r.y + r.d, 0)[0];
+      layer.append(h('div', { class: 'hm-tray', style: `left:${lx.toFixed(2)}%;top:${ly.toFixed(2)}%;max-width:${Math.max(12, width * 0.7).toFixed(2)}%` },
+        shownDevs.map((d, i) => dot(d, i, '', r.id)),
+        devs.length > MAX ? h('button', { type: 'button', class: 'hm-dot hm-more', onclick: () => onPick?.(r.id), 'aria-label': `${r.name}: ${devs.length - MAX + 1} cihaz daha` }, `+${devs.length - MAX + 1}`) : null));
+    }
     const reading = h('span', { class: 'hm-label-val' });
     const label = h('button', {
       type: 'button', class: `hm-label${selected === r.id ? ' active' : ''}`, style: `left:${lx.toFixed(2)}%;top:${ly.toFixed(2)}%`,

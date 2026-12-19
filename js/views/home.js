@@ -1,5 +1,5 @@
 import { HOME } from '../config.js';
-import { store, runQuickAction, userDevices, tileDevices, sortedAreas, entityArea, deviceName, areaName } from '../store.js';
+import { store, runQuickAction, tileDevices, sortedAreas, entityArea, deviceName, areaName } from '../store.js';
 import { h, num, numVal, relTime, isOn, isAvailable, toast, loadSettings, saveSettings } from '../util.js';
 import { icon } from '../icons.js';
 import { outsideNow, onWeather } from '../weather.js';
@@ -9,7 +9,7 @@ import { getCustom, setCustom, ordered, isHidden, withFlag, mergeOrder, isEditin
 import { arrangeable } from '../edit.js';
 import { mascot } from '../mascot.js';
 import { member, canUseAssistant, onAccount, plansUrl } from '../account.js';
-import { homeModel } from '../home-model.js';
+import { homeModel, uniqueDevices } from '../home-model.js';
 import { attentionCard } from '../attention.js';
 import { roomsByFloor } from '../rooms.js';
 import { whoIsHomeText } from '../presence.js';
@@ -103,7 +103,7 @@ export function renderHome(root, cleanup) {
   }
 
   function drawRooms() {
-    const devs = userDevices();
+    const devs = uniqueDevices(tileDevices()); // a curtain group once, not its curtains too
     const loose = devs.filter((d) => !d.area_id || !store.areas.has(d.area_id));
     // With rooms on more than one floor the model shows one floor, with a floor switch.
     const groups = roomsByFloor(rooms()).filter((g) => g.rooms.length);
