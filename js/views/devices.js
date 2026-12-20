@@ -13,7 +13,7 @@ import { scheduleCard } from '../schedule.js';
 import { roomBadges, roomEntities, roomIcon, roomDevices, floorList, roomsByFloor, addFloor } from '../rooms.js';
 import { ambianceCard } from '../ambiance.js';
 import { coverBox } from './remotes.js';
-import { remotes, loadRemotes, onRemotes, saveRemote } from '../remote-list.js';
+import { remotes, loadRemotes, onRemotes, updateRemote } from '../remote-list.js';
 import { updateCover } from '../rf-cover.js';
 import { irModules } from '../ir.js';
 import { whenConnected } from '../appdata.js';
@@ -378,7 +378,7 @@ function windowCard(d) {
   pick.addEventListener('change', async () => {
     pick.disabled = true;
     try {
-      for (const r of rs) await saveRemote({ ...r, cover: await updateCover(r, r.cover.travel, r.cover.soft, r.cover.reverse, r.cover.single, pick.value) });
+      for (const r of rs) await updateRemote(r.id, { cover: await updateCover(r, r.cover.travel, r.cover.soft, r.cover.reverse, r.cover.single, pick.value) });
       toast(pick.value ? 'Pencere bağlandı: pencere açıkken perde çalışmaz' : 'Pencere sensörü kaldırıldı');
     } catch (e) { toast(`Kaydedilemedi: ${e.message}`, 'error'); pick.value = now; }
     pick.disabled = false;

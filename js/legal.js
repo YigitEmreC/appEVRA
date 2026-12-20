@@ -7,9 +7,9 @@
 import { h } from './util.js';
 import { icon } from './icons.js';
 
-export const LEGAL_UPDATED = '23 Kasım 2026';
+export const LEGAL_UPDATED = '20 Aralık 2026';
 // Bump when the AI consent text changes, so members are asked again (views/chat.js).
-export const AI_CONSENT_VERSION = 1;
+export const AI_CONSENT_VERSION = 2;
 
 // Each document: sections of [title, blocks]; a block is a paragraph (string) or a list (array).
 // "**x**" is bold.
@@ -45,7 +45,10 @@ export const DOCS = [
       "**Akıllı ev verileri:** cihaz adları, odalar, cihazların durumları (açık/kapalı, sıcaklık, enerji kullanımı), otomasyonlar ve sahneler.",
       "**Yapay zekâ asistanı (yalnızca Premium):** asistana yazdığınız sorular ve yanıt için gereken cihaz bilgileri."
      ],
-     "**Evinizde kalan veriler:** Akıllı ev sisteminiz evinizdeki Home Assistant merkezinde, yerel olarak çalışır. Kamera görüntüleri ve kayıtları, hareket ve kapı bilgileri, hareketsizlik uyarıları ve acil yardım butonu gibi sağlıkla ilgili olabilecek bilgiler evinizdeki cihazda işlenir ve saklanır; Evra'nın sunucularına gönderilmez. Uygulamayı ev dışından kullandığınızda bu bilgiler, evinizle telefonunuz arasında şifreli bir bağlantı (Cloudflare Tunnel) üzerinden aktarılır ve Evra tarafından kaydedilmez."
+     "**Evinizde kalan veriler:** Akıllı ev sisteminiz evinizdeki Home Assistant merkezinde, yerel olarak çalışır. Kamera görüntüleri ve kayıtları, hareket ve kapı bilgileri, hareketsizlik uyarıları ve acil yardım butonu gibi sağlıkla ilgili olabilecek bilgiler evinizdeki cihazda işlenir ve saklanır; Evra'nın sunucularına gönderilmez. Uygulamayı ev dışından kullandığınızda bu bilgiler, evinizle telefonunuz arasında şifreli bir bağlantı (Cloudflare Tunnel) üzerinden aktarılır ve Evra tarafından kaydedilmez.",
+     "**Evde kim var ve reklam engelleyici:** \"Evde kim var\" özelliğini açarsanız Ana Sistem, telefonların ev Wi-Fi ağına bağlı olup olmadığına veya Evra uygulamasının bildirdiği evde/dışarıda bilgisine göre kimin evde olduğunu belirler. Reklam engelleyiciyi açarsanız evdeki cihazların bağlandığı alan adları, engelleme için Ana Sistemde (AdGuard Home) işlenir. Bu bilgiler yalnızca evinizdeki cihazda tutulur, Evra'ya gönderilmez; iki özelliği de dilediğiniz zaman kapatabilirsiniz. Evinizde yaşayan ve misafir olan kişileri bu özellikler ve kameralar hakkında bilgilendirmek sizin sorumluluğunuzdadır.",
+     "**Çocuklar:** Evra'ya üye olmak ve satın almak için 18 yaşını doldurmuş olmak gerekir; 18 yaşından küçüklerin verilerini bilerek toplamayız. Ailenizdeki çocuklar uygulamayı yalnızca hesap sahibinin davetiyle ve onun sorumluluğunda kullanabilir.",
+     "Yalnızca hizmet için gerekli olan verileri isteriz. Sitede analiz, reklam veya takip araçları ve üçüncü taraf takip çerezleri kullanılmaz; verileriniz satılmaz ve reklam amacıyla paylaşılmaz."
     ]
    ],
    [
@@ -189,7 +192,7 @@ export const DOCS = [
       "Sitedeki fiyatlar Türk lirası ve KDV dahildir. Paket fiyatına ürünler, kurulum, kullanım eğitimi ve paket açıklamasında belirtilen hizmetler dahildir.",
       "Hazır paketlere eklediğiniz ekstra ürünlerin fiyatı, sizinle yapacağımız görüşmede netleşir ve onayınız olmadan siparişe eklenmez.",
       "Paket talebi gönderdiğinizde paket fiyatının %20'si kadar kapora alınır. Kapora havale/EFT ile veya iyzico üzerinden kartla ödenebilir.",
-      "Sipariş; kaporanın alınması ve kurulum randevusunun birlikte belirlenmesiyle kesinleşir. Satış öncesinde mesafeli satış mevzuatının gerektirdiği ön bilgilendirme ve sözleşme metinleri ayrıca sunulur.",
+      "Sipariş; kaporanın alınması ve kurulum randevusunun birlikte belirlenmesiyle kesinleşir. Sipariş ve abonelik öncesinde Ön Bilgilendirme Formu ve Mesafeli Satış Sözleşmesi (evrasmarthome.com/mesafeli-satis.html) size sunulur ve onayınız alınır.",
       "Kalan tutar kurulum günü veya birlikte kararlaştırılan şekilde ödenir."
      ]
     ]
@@ -244,6 +247,7 @@ export const DOCS = [
       "EvrAI, yapay zekâ ile çalışır ve yanıtları otomatik olarak üretilir; yanıtlar eksik veya hatalı olabilir.",
       "Asistanın hazırladığı her değişiklik (otomasyon kurma, cihaz ekleme veya çıkarma, ayar değiştirme) size bir kart olarak gösterilir ve **siz onaylamadan uygulanmaz.** Onayladığınız değişikliklerden siz sorumlusunuz.",
       "Asistanı kullanmak için sorularınızın ve cihaz bilgilerinizin Google'a aktarılmasına açık rıza vermeniz gerekir (bkz. Gizlilik Politikası).",
+      "EvrAI tıbbi, hukuki, psikolojik veya güvenlik danışmanlığı vermez; bir kriz hattı ya da acil yardım hizmeti değildir. Kendinize veya başkasına zarar verme düşünceniz varsa ya da acil bir durumdaysanız hemen 112'yi arayın ve güvendiğiniz birine haber verin.",
       "Asistan kötüye kullanılamaz; makul kullanım sınırları uygulanabilir."
      ]
     ]
@@ -261,7 +265,8 @@ export const DOCS = [
    [
     "10. Uzaktan erişim ve destek",
     [
-     "Destek ve bakım için sisteminize uzaktan yalnızca sizin izninizle ve gerektiği kadar bağlanırız. Kamera görüntülerinize erişmeyiz."
+     "Destek ve bakım için sisteminize uzaktan yalnızca sizin izninizle ve gerektiği kadar bağlanırız. Kamera görüntülerinize erişmeyiz.",
+     "Evinize kamera, mikrofonlu cihaz veya “Evde kim var” gibi özellikler kurduğunuzda; evde yaşayan, çalışan veya misafir olan kişileri bilgilendirmek, ortak alanlarda ve komşu mülklerde kayıt yapmamak ve kişisel verilerin korunması mevzuatına uymak sizin sorumluluğunuzdadır."
     ]
    ],
    [
@@ -301,7 +306,7 @@ export const DOCS = [
     [
      [
       "Asistana yazdığınız veya söylediğiniz sorular,",
-      "Mikrofonla sorarsanız sesiniz, tarayıcınızın veya telefonunuzun kendi ses tanıma hizmetinde (Google ya da Apple) yazıya çevrilir; Evra'ya yalnızca yazıya çevrilmiş soru gelir, ses kaydı alınmaz ve saklanmaz,",
+      "Mikrofonla sorarsanız sesiniz, tarayıcınızın veya telefonunuzun kendi ses tanıma hizmetinde (Google ya da Apple) yazıya çevrilir ve Evra'ya yalnızca yazı gelir. Sesli sohbeti (canlı konuşma) açarsanız sesiniz, yalnızca sohbet açıkken, Evra'nın sunucusu (Cloudflare) üzerinden anlık olarak Google Gemini'ye iletilir ve yanıt sesli gelir. Ses kayıtlarınızı Evra saklamaz,",
       "Yanıt için gereken cihaz bilgileri: cihaz ve oda adları, cihazların durumları, otomasyonlar ve sahneler."
      ],
      "Adınız, e-posta adresiniz, adresiniz ve telefon numaranız; kamera görüntüleri, kilit ve alarm bilgileri, evdeki kişilerin konumları, Home Assistant oturumunuz, şifreler ve ödeme bilgileri asistana gönderilmez."
@@ -311,6 +316,7 @@ export const DOCS = [
     "Veriler nereye gider?",
     [
      "Yanıtlar, Google'ın Gemini yapay zekâ hizmetiyle üretilir. Bu nedenle sorularınız ve yukarıdaki cihaz bilgileri, Evra'nın asistan sunucusu (Cloudflare) üzerinden Google'ın yurt dışındaki sunucularına aktarılır (KVKK m.9). Asistan evinize bağlanmaz ve hiçbir değişikliği kendisi yapmaz; değişiklikleri siz onayladıktan sonra uygulama yapar.",
+     "EvrAI tıbbi, hukuki, psikolojik veya güvenlik danışmanlığı vermez; bir kriz hattı ya da acil yardım hizmeti değildir. Kendinize veya başkasına zarar verme düşünceniz varsa ya da acil bir durumdaysanız hemen 112'yi arayın ve güvendiğiniz birine haber verin.",
      "Konuşmalar yalnızca yanıtın hazırlanması için kullanılır. Sohbetin sürmesi için son mesajınızdan sonra en fazla 30 dakika saklanır, sonra silinir; \"Yeni sohbet\" ile hemen silinir. Aylık soru sınırı için yalnızca soru sayınız tutulur."
     ]
    ],

@@ -37,16 +37,28 @@ export async function loadRemotes() { await loadData('remotes'); return remotes(
 export const onRemotes = (fn) => onData('remotes', () => fn(remotes()));
 
 async function put(list) { await saveData('remotes', { v: 1, list: list.map(clone) }); }
+// The list as the backend has it now: a screen holding an old copy (another phone, the wall panel,
+// a page opened before keys were taught) must never write back keys or remotes it didn't change.
+async function fresh() { await loadData('remotes'); return remotes().map(clone); }
+/** Adds a new remote (or replaces one whole). */
 export async function saveRemote(remote) {
-  const list = remotes().map(clone);
+  const list = await fresh();
   const i = list.findIndex((r) => r.id === remote.id);
   if (i >= 0) list[i] = clone(remote); else list.push(clone(remote));
   await put(list);
 }
-export async function deleteRemote(id) { await put(remotes().filter((r) => r.id !== id)); }
+/** Changes some fields of a remote: a patch object, or a function from the current remote to one. */
+export async function updateRemote(id, change) {
+  const list = await fresh();
+  const i = list.findIndex((r) => r.id === id);
+  if (i < 0) throw new Error('kumanda bulunamadı');
+  list[i] = { ...list[i], ...clone(typeof change === 'function' ? change(list[i]) : change) };
+  await put(list);
+}
+export async function deleteRemote(id) { await put((await fresh()).filter((r) => r.id !== id)); }
 /** Puts the built-in TV and heater remotes back (the person's own remotes stay). */
 export async function restoreBuiltins() {
-  const list = remotes().filter((r) => r.kind !== 'builtin');
+  const list = (await fresh()).filter((r) => r.kind !== 'builtin');
   await put([...BUILTINS.map(clone), ...list]);
 }
 export const missingBuiltins = () => BUILTINS.filter((b) => builtinAvailable(b) && !remotes().some((r) => r.id === b.id));

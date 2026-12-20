@@ -19,11 +19,12 @@ import {
   irModules, sendCode, buttonCode, keyInfo, keysForType, keyOrder, remoteType, decodeLearned, codeSummary,
   listenForCodes, pretendPress, canSendButton, learnOnBlaster,
 } from '../ir.js';
-import { remotes, loadRemotes, saveRemote, remoteName, onRemotes } from '../remote-list.js';
+import { remotes, loadRemotes, updateRemote, remoteName, onRemotes } from '../remote-list.js';
 
 const WAIT_SECONDS = 25;
 const BLASTER_SECONDS = 30;
-const clone = (x) => JSON.parse(JSON.stringify(x));
+// The same key: a standard key by its name, an extra ('x') one by its label.
+const sameKey = (a, b) => (b.k === 'x' ? a.k === 'x' && a.l === b.l : a.k === b.k);
 // The command name a learned key is kept under on a blaster: the key's id, or x_<label> for an extra.
 const commandFor = (k, l) => (k !== 'x' ? k : `x_${fold(l).replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'tus'}`);
 
@@ -124,14 +125,15 @@ export function renderRemoteKeys(root, cleanup, id) {
   }
 
   async function saveButton(L, button, save) {
-    const cur = remote();
-    if (!cur) return;
-    const next = clone(cur);
-    const at = next.buttons.findIndex((b) => (L.k === 'x' ? b.k === 'x' && b.l === L.l : b.k === L.k));
-    if (at >= 0) next.buttons[at] = button; else next.buttons.push(button);
+    if (!remote()) return;
     save.disabled = true;
     try {
-      await saveRemote(next);
+      await updateRemote(id, (cur) => {
+        const buttons = [...cur.buttons];
+        const at = buttons.findIndex((b) => sameKey(b, L));
+        if (at >= 0) buttons[at] = button; else buttons.push(button);
+        return { buttons };
+      });
       toast(`${L.l} öğretildi`);
       learning = null;
       paintPanel();
@@ -149,10 +151,8 @@ export function renderRemoteKeys(root, cleanup, id) {
     if (!r) return;
     const name = b.l || keyInfo(b.k)?.label || b.k;
     if (!confirm(`${name} tuşu bu kumandadan silinsin mi?`)) return;
-    const next = clone(r);
-    const i = r.buttons.indexOf(b);
-    next.buttons.splice(i, 1);
-    try { await saveRemote(next); toast(`${name} silindi`); } catch (e) { toast(`Silinemedi: ${e.message}`, 'error'); }
+    // By its key, not its place in the list: the list may have changed since the page was drawn.
+    try { await updateRemote(id, (cur) => ({ buttons: cur.buttons.filter((x) => !sameKey(x, b)) })); toast(`${name} silindi`); } catch (e) { toast(`Silinemedi: ${e.message}`, 'error'); }
   }
 
   // ---- teaching one key ----

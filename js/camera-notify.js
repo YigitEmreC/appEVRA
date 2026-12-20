@@ -154,13 +154,13 @@ export function presenceNow() {
 /** Automations saved by older versions (zone.home, then a light scene) are written again once. */
 export async function upgradePresence(cams, rewriteAway) {
   if (!live()) return;
-  try { if (localStorage.getItem('evra.camPresence3')) return; } catch { /* do it */ }
+  try { if (localStorage.getItem('evra.camPresence4')) return; } catch { /* do it */ }
   await loadCamNotify().catch(() => {});
   for (const cam of cams) {
     if (camNotifyOn(cam) && /away/.test(camNotifySettings(cam).when)) await setCamNotify(cam, true).catch(() => {});
     await rewriteAway?.(cam).catch(() => {});
   }
-  try { localStorage.setItem('evra.camPresence3', '1'); } catch { /* next time again */ }
+  try { localStorage.setItem('evra.camPresence4', '1'); } catch { /* next time again */ }
 }
 
 function whenConditions(s) {

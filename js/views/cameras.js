@@ -895,6 +895,8 @@ function awayConfig(cam) {
       { trigger: 'template', value_template: AWAY_TEMPLATE, id: 'away' },
       { trigger: 'template', value_template: HOME_TEMPLATE, id: 'home' },
       { trigger: 'homeassistant', event: 'start', id: 'start' },
+      // The camera was unreachable when someone came or went (power cut, Wi-Fi): set it once it's back.
+      { trigger: 'state', entity_id: cam.privacy || cam.power, from: ['unavailable', 'unknown'], id: 'back' },
     ],
     actions: [{ choose: [
       { conditions: [{ condition: 'template', value_template: HOME_TEMPLATE }], sequence: homeSeq },

@@ -6,7 +6,7 @@ import { card, toggle, irButton } from '../components.js';
 import { irModules, sendCode, buttonCode, remoteType, keyInfo, forgetServices, canSendButton } from '../ir.js';
 import { whenConnected } from '../appdata.js';
 import {
-  remotes, loadRemotes, onRemotes, saveRemote, deleteRemote, builtinAvailable, builtinModule, remoteName,
+  remotes, loadRemotes, onRemotes, updateRemote, deleteRemote, builtinAvailable, builtinModule, remoteName,
   missingBuiltins, restoreBuiltins,
 } from '../remote-list.js';
 import { coverKeys, createCover, updateCover, removeCover, setCount, sendKey } from '../rf-cover.js';
@@ -192,7 +192,7 @@ function manage(r, modules) {
   save.addEventListener('click', async () => {
     const n = name.value.trim();
     if (!n) { toast('Kumandaya bir ad verin', 'error'); return; }
-    try { await saveRemote({ ...r, name: n, module: mod.value }); toast('Kumanda kaydedildi'); } catch (e) { toast(`Kaydedilemedi: ${e.message}`, 'error'); }
+    try { await updateRemote(r.id, { name: n, module: mod.value }); toast('Kumanda kaydedildi'); } catch (e) { toast(`Kaydedilemedi: ${e.message}`, 'error'); }
   });
   const learned = r.buttons.filter((b) => b.learned).length;
   box.append(
@@ -287,7 +287,7 @@ export function coverBox(r, modules) {
     save.addEventListener('click', () => run(save, async () => {
       const v = seconds();
       if (v === null) return;
-      await saveRemote({ ...r, cover: await updateCover(r, v, soft.checked, reverse.checked, single.checked) });
+      await updateRemote(r.id, { cover: await updateCover(r, v, soft.checked, reverse.checked, single.checked) });
       // Measuring left it fully open, behind Evra's back: an Aç (it's at its limit already) sets the count to 100.
       if (didMeasure) { didMeasure = false; store.call('cover', 'open_cover', linked.entity).catch(() => {}); }
       toast('Perde ayarları kaydedildi');
@@ -296,7 +296,7 @@ export function coverBox(r, modules) {
     drop.addEventListener('click', () => run(drop, async () => {
       if (!confirm("Perde Cihazlar'dan kaldırılsın mı? Kumanda ve tuşları kalır.")) return;
       await removeCover(r);
-      await saveRemote({ ...r, cover: null });
+      await updateRemote(r.id, { cover: null });
       toast('Perde kaldırıldı');
     }));
     // The count is off (moved by hand, a missed signal): say where it really is, nothing moves.
@@ -321,7 +321,7 @@ export function coverBox(r, modules) {
     const v = seconds();
     if (v === null) return;
     const cover = await createCover(r, { name: remoteName(r), travel: v, areaId: room.value || null, soft: soft.checked, reverse: reverse.checked, single: single.checked });
-    await saveRemote({ ...r, cover });
+    await updateRemote(r.id, { cover });
     toast("Perde oluşturuldu ve kapanıyor; Cihazlar'da görünüyor");
   }));
   box.append(
