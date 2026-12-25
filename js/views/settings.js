@@ -11,12 +11,13 @@ import { locationCard } from './location-ui.js';
 import { backupCard } from '../home-care.js';
 import { updatesCard, systemCard, piTempCard, zigbeeCard } from './system.js';
 import { awayCard } from '../away-sim.js';
-import { wakeAvailable } from '../wake.js';
+import { wakeAvailable, wakeMode, wakeProblem } from '../wake.js';
 import { getLang, setLang } from '../i18n.js';
 import { accountsUrl, useAccountsServer, WEBSITE_ACCOUNTS, LOCAL_ACCOUNTS, member, memberHome, canUseAssistant } from '../account.js';
 import { presenceCard } from '../presence.js';
 import { adblockCard } from './adblock.js';
 import { canKeepAwake } from '../screen.js';
+import { PANEL_FEATURES, panelOn, setPanel } from '../panel.js';
 import { batteryDevices } from '../device-health.js';
 import { deviceName, areaName } from '../store.js';
 import { themeCards } from './customize.js';
@@ -103,7 +104,7 @@ export function renderSettings(root, cleanup, { reconnect, query }) {
   cleanup.push(() => window.removeEventListener('evra-lang', drawLang));
   const devSwitch = toggle('Geliştirici modu', (on) => { setPrefs({ devMode: on }); toast(on ? 'Geliştirici modu açık' : 'Geliştirici modu kapalı'); });
   // Light mode for slow devices (util.js applyLite) and the "Hey EvrAI" wake word (js/wake.js).
-  const liteTabs = h('div', { class: 'segmented', role: 'radiogroup', 'aria-label': 'Hafif mod' });
+  const liteTabs = h('div', { class: 'segmented', role: 'radiogroup', 'aria-label': 'Panel modu' });
   const wakeSwitch = wakeAvailable() ? toggle('Hey EvrAI', (on) => {
     setPrefs({ wakeWord: on });
     toast(on ? '"Hey EvrAI" açık: bu cihaz dinliyor' : '"Hey EvrAI" kapalı');
@@ -190,15 +191,22 @@ export function renderSettings(root, cleanup, { reconnect, query }) {
       card({ title: 'Görünüm', iconName: 'palette' },
         settingRow('Dil', 'Uygulamanın dili. Bu cihazda saklanır; varsayılan Türkçe.', langTabs),
         settingRow('Açık / koyu', 'Otomatik, bu cihazın açık/koyu ayarını izler.', themeTabs),
-        settingRow('Hafif mod', `Bulanıklık ve hareketli arka planı kapatır; duvar paneli gibi yavaş cihazlar akıcı kalır. Otomatik: bu cihazda şu an ${liteWanted() ? 'açık' : 'kapalı'}.`, liteTabs)),
+        settingRow('Panel modu', `Duvar paneli ve yavaş cihazlar için: geçiş animasyonları, bulanıklık, gölgeler ve hareketli arka plan kapanır; renkler ve tema aynı kalır. Otomatik: duvar panelinde kendiliğinden açılır; bu cihazda şu an ${liteWanted() ? 'açık' : 'kapalı'}.`, liteTabs)),
       lookCard(),
       evraiCard(cleanup),
       card({ title: 'Bu cihaz', iconName: 'tablet' },
         settingRow('Açılış sayfası', 'Uygulama açılınca ilk görünen sayfa.', startSel),
         awakeSwitch ? settingRow('Ekranı açık tut', 'Duvar ekranı için: Evra açıkken ekran kararmaz. Telefonda pili daha çabuk bitirir.', awakeSwitch) : null,
-        wakeSwitch ? settingRow(`"Hey ${assistantName()}" ile uyandır`, `Elleriniz doluyken: "Hey ${assistantName()}" deyin, sonra sorunuzu sorun. Açıkken bu cihaz ortamı dinler ve ses, tarayıcının ses tanıma hizmetine (Google) gider; yalnızca duvar paneli gibi sabit cihazlarda açın. Uygulama arka plandayken dinlemez.`, wakeSwitch)
+        wakeSwitch ? settingRow(wakeMode() === 'home' ? 'Uyandırma kelimesiyle konuş' : `"Hey ${assistantName()}" ile uyandır`, (wakeMode() === 'home' ? `Elleriniz doluyken uyandırma kelimesini söyleyin, sonra konuşun: sesli sohbet açılır. Bu cihazda ses evdeki Ana Sistem’de (openWakeWord) dinlenir, buluta gitmez; kelime Home Assistant’ın sesli asistanında seçilir (ör. "Hey Jarvis").${wakeProblem() ? ` ${wakeProblem()}` : ''}` : `Elleriniz doluyken: "Hey ${assistantName()}" deyin, sonra sorunuzu sorun. Açıkken bu cihaz ortamı dinler ve ses, tarayıcının ses tanıma hizmetine (Google) gider; yalnızca duvar paneli gibi sabit cihazlarda açın. Uygulama arka plandayken dinlemez.`), wakeSwitch)
           : settingRow(`"Hey ${assistantName()}" ile uyandır`, 'Bu cihazda çalışmaz: tarayıcısında ses tanıma yok (duvar panelindeki Fully Kiosk ya da http:// adresi gibi). Telefonda veya bilgisayarda Chrome ya da Edge ile https adresinden kullanılabilir.', null),
         h('a', { class: 'setting-link', href: '#/notifications' }, icon('bell', 18), h('span', null, 'Bildirimler'), icon('right', 16))),
+      card({ title: 'Duvar paneli', iconName: 'tablet' },
+        h('p', { class: 'muted small' }, 'Bu cihaz için. Duvar panelinde hepsi açık gelir, telefonda kapalı; istediğinizi açıp kapatın.'),
+        ...PANEL_FEATURES.map(([key, title, hint]) => {
+          const sw = toggle(title, (on) => setPanel(key, on));
+          sw.set(panelOn(key));
+          return settingRow(title, hint, sw);
+        })),
     ],
     home: () => [
       h('div', { class: 'shortcut-row' },

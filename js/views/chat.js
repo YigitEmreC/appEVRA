@@ -262,7 +262,7 @@ function chatView(root, cleanup, prefill = '') {
   }
   cleanup.push(stopSpeaking); // leaving the tab stops the voice
   // Developer mode: talk out loud, EvrAI's personality, and the (i) habit suggestions.
-  const liveBtn = canTalkLive() ? h('button', { class: 'btn ghost small dev-only live-btn', type: 'button', 'aria-pressed': 'false' }, icon('waves', 14), 'Canlı konuş') : null;
+  const liveBtn = canTalkLive() ? h('button', { class: `btn ghost small${canListen() ? ' dev-only' : ''} live-btn`, type: 'button', 'aria-pressed': 'false' }, icon('waves', 14), 'Canlı konuş') : null;
   const personaBtn = h('button', { class: 'btn ghost small persona-btn', type: 'button', 'aria-haspopup': 'dialog' });
   const paintPersona = (pr = activePersona()) => {
     personaBtn.replaceChildren(icon('face', 14), pr.name);
@@ -548,7 +548,7 @@ Hata: ${p.result || 'bilinmiyor'}`); } catch { /* storage blocked */ }
   // "Hey <name>" heard (js/wake.js): talk out loud when voice is on, else listen for one question.
   const onWake = () => {
     if (!takeWake() || hearing || busy || live) return;
-    if (liveBtn && isDev()) startTalking(); else mic?.click();
+    if (liveBtn && (isDev() || !canListen())) startTalking(); else mic?.click();
   };
   window.addEventListener('evrai-wake', onWake);
   cleanup.push(() => window.removeEventListener('evrai-wake', onWake));
@@ -783,7 +783,7 @@ Hata: ${p.result || 'bilinmiyor'}`); } catch { /* storage blocked */ }
   liveMute.addEventListener('click', () => { if (!live?.ctrl) return; live.ctrl.mute(!live.ctrl.muted); paintMute(live.ctrl.muted); });
   cleanup.push(() => { if (live) { live.ctrl?.stop(); live = null; stopWatching(); resumeWake(); } });
   // Developer mode switched off while talking: the conversation ends.
-  const onPrefs = () => { if (!isDev() && live) endLive(live.id); };
+  const onPrefs = () => { if (!isDev() && canListen() && live) endLive(live.id); };
   window.addEventListener('evra-prefs', onPrefs);
   cleanup.push(() => window.removeEventListener('evra-prefs', onPrefs));
 

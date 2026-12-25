@@ -38,6 +38,7 @@ import { watchForUpdates } from './updates.js';
 import { startHomeReports } from './home-report.js';
 import { startAiSummary } from './ai-summary.js';
 import { initKeepAwake } from './screen.js';
+import { initPanel } from './panel.js';
 
 // Every part of Evra has loaded (js/boot.js stops waiting).
 document.documentElement.dataset.evraStarted = '1';
@@ -106,7 +107,11 @@ document.addEventListener('keydown', (e) => {
 });
 
 function applyTheme() {
-  const { theme, devMode } = loadSettings();
+  const root = document.documentElement;
+  root.classList.add('theme-swap');
+  requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('theme-swap')));
+  const { devMode } = loadSettings();
+  const theme = document.documentElement.hasAttribute('data-night') ? 'dark' : loadSettings().theme; // the panel's night look
   if (theme === 'auto') document.documentElement.removeAttribute('data-theme');
   else document.documentElement.setAttribute('data-theme', theme);
   // Without developer mode, anything marked .dev-only is hidden by the CSS.
@@ -324,6 +329,7 @@ let lastTab = -1;
 // one threshold that shift crossed it again and the header flickered.
 const onScroll = () => {
   const root = document.documentElement;
+  if (root.hasAttribute('data-panel')) { root.classList.remove('scrolled'); return; }
   const y = window.scrollY;
   if (!root.classList.contains('scrolled') && y > 48) root.classList.add('scrolled');
   else if (root.classList.contains('scrolled') && y < 4) root.classList.remove('scrolled');
@@ -394,6 +400,8 @@ startEnergyReport();
 startCameraHousekeeping();
 // Wall panels: the screen stays on while Evra is open, when chosen in Settings (js/screen.js).
 initKeepAwake();
+// Wall panel extras: idle clock, night look, full-screen alarm, timers (js/panel.js).
+initPanel();
 // Once per visit, after connecting: make sure this device's notifications still reach it.
 let pushChecked = false;
 store.onStatus((s) => {

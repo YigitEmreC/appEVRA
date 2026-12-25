@@ -901,6 +901,48 @@ export function createLiveBackend(hassUrl) {
     // ---- cameras' live picture over WebRTC (Home Assistant 2024.11+, its built-in go2rtc) ----
     cameraCapabilities(entityId) { return send({ type: 'camera/capabilities', entity_id: entityId }); },
     webrtcConfig(entityId) { return send({ type: 'camera/webrtc/get_client_config', entity_id: entityId }); },
+    // "Hey <name>" heard by Home Assistant's wake word engine (openWakeWord on the Pi), for devices
+    // whose browser has no speech recognition (wall panels): an Assist pipeline run that stops after
+    // the wake word stage. send(pcm) takes 16 kHz 16-bit mono chunks; result resolves to
+    // { woken } or { error, code }. Audio goes as binary messages: the run's handler id, then the PCM.
+    wakeWordRun() {
+      let handler = null;
+      const early = [];
+      let done;
+      const result = new Promise((r) => { done = r; });
+      const bin = (pcm) => {
+        if (!ws || ws.readyState !== WebSocket.OPEN) return;
+        const b = new Uint8Array(pcm.byteLength + 1);
+        b[0] = handler;
+        b.set(new Uint8Array(pcm), 1);
+        ws.send(b);
+      };
+      const sub = subscribe({ type: 'assist_pipeline/run', start_stage: 'wake_word', end_stage: 'wake_word', input: { sample_rate: 16000, timeout: 3600 } }, (ev) => {
+        if (ev?.type === 'run-start') {
+          handler = ev.data?.runner_data?.stt_binary_handler_id ?? null;
+          if (handler !== null) early.splice(0).forEach(bin);
+        } else if (ev?.type === 'wake_word-end') {
+          const out = ev.data?.wake_word_output;
+          done({ woken: Boolean(out && Object.keys(out).length) });
+        } else if (ev?.type === 'error') {
+          done({ error: ev.data?.message || ev.data?.code || 'hata', code: ev.data?.code || '' });
+        } else if (ev?.type === 'run-end') {
+          done({ woken: false });
+        }
+      });
+      sub.ready.catch((e) => done({ error: e.message, code: 'request' }));
+      return {
+        result,
+        send(pcm) { if (handler === null) { if (early.length < 30) early.push(pcm); } else bin(pcm); },
+        end() {
+          if (handler !== null && ws?.readyState === WebSocket.OPEN) ws.send(new Uint8Array([handler])); // empty audio = the end
+          sub.close();
+          done({ woken: false });
+        },
+      };
+    },
+    // A to-do list's items (the shopping list on the wall panel, js/panel.js): [{ uid, summary, status }].
+    todoItems(entityId) { return send({ type: 'todo/item/list', entity_id: entityId }).then((r) => r?.items || []); },
     webrtcOffer(entityId, offer, onEvent) { return subscribe({ type: 'camera/webrtc/offer', entity_id: entityId, offer }, onEvent); },
     webrtcCandidate(entityId, sessionId, candidate) { return send({ type: 'camera/webrtc/candidate', entity_id: entityId, session_id: sessionId, candidate }); },
     // Switches on entities an integration keeps off at first, then reloads their integrations.

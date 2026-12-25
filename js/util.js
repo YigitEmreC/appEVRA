@@ -263,6 +263,10 @@ export function loadSettings() {
     lite: ['on', 'off'].includes(saved.lite) ? saved.lite : 'auto',
     // "Hey EvrAI" wake word on this device (js/wake.js).
     wakeWord: saved.wakeWord === true,
+    // Wall panel: screen kept on (js/screen.js), the page it opens with, and its extras (js/panel.js).
+    keepAwake: saved.keepAwake === true,
+    startPage: saved.startPage || undefined,
+    panel: saved.panel && typeof saved.panel === 'object' ? saved.panel : {},
   };
 }
 
@@ -274,11 +278,15 @@ export function loadSettings() {
 export function liteWanted(setting = loadSettings().lite) {
   if (setting === 'on') return true;
   if (setting === 'off') return false;
+  if (/; wv\)/.test(navigator.userAgent)) return true; // a wall panel (Fully Kiosk)
   const mem = navigator.deviceMemory, cores = navigator.hardwareConcurrency;
   return (mem && mem <= 2) || (cores && cores <= 2) || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 export function applyLite() {
-  if (liteWanted()) document.documentElement.setAttribute('data-lite', ''); else document.documentElement.removeAttribute('data-lite');
+  const root = document.documentElement;
+  const setting = loadSettings().lite;
+  root.toggleAttribute('data-lite', liteWanted(setting));
+  root.toggleAttribute('data-panel', setting === 'on' || (setting === 'auto' && /; wv\)/.test(navigator.userAgent)));
 }
 export function saveSettings(patch) {
   const next = { ...loadSettings(), ...patch };
@@ -298,6 +306,7 @@ export function setPrefs(patch) {
 }
 export const isDev = () => loadSettings().devMode;
 export function effectiveTheme() {
+  if (document.documentElement.hasAttribute('data-night')) return 'dark'; // the panel's night look (js/panel.js)
   const { theme } = loadSettings();
   if (theme === 'light' || theme === 'dark') return theme;
   return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';

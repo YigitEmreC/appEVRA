@@ -190,7 +190,7 @@ function iconLooks(c) {
  * moving: true = families of moving themes, false = still ones, undefined = all. Also used by Settings.
  */
 export function themeCards(c, dark, moving) {
-  const pick = (id) => setCustom({ palette: id, background: 'auto', effects: [] }); // a theme always brings its own effects
+  const pick = (id) => setCustom({ palette: id, background: 'auto', effects: [] }, { rerender: false }); // a theme always brings its own effects
   const activeFam = familyOf(c.palette);
   return FAMILIES.filter((f) => moving === undefined || !!paletteById(f.ids[0]).motion === moving).map((f) => {
     const on = f === activeFam;

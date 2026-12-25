@@ -11,6 +11,7 @@ import { mascot } from '../mascot.js';
 import { member, canUseAssistant, onAccount, plansUrl } from '../account.js';
 import { homeModel, uniqueDevices } from '../home-model.js';
 import { attentionCard } from '../attention.js';
+import { panelRow } from '../panel.js';
 import { roomsByFloor } from '../rooms.js';
 import { whoIsHomeText } from '../presence.js';
 import { planFor, loadPlan, onPlan, openPlanEditor } from '../home-plan.js';
@@ -63,7 +64,7 @@ export function renderHome(root, cleanup) {
     big: true,
     flag: { field: 'half', cls: 'half', icon: 'widen', label: 'Yarım genişlik (büyük ekranlarda yan yana)' },
   });
-  root.append(alerts, attentionCard(cleanup), blocks);
+  root.append(...[alerts, panelRow(cleanup), attentionCard(cleanup), blocks].filter(Boolean));
 
   // Evra's mascot: a small button that opens the assistant. When the home's plan doesn't
   // include it, the mascot wears a gold lock and opens the plans on the website instead.
