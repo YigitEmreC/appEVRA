@@ -331,8 +331,9 @@ function liveCard(cam, cleanup) {
   const fullBtn = h('button', { type: 'button', class: 'cam-glass cam-full-btn', title: 'Tam ekran', 'aria-label': 'Tam ekran' }, icon('expand', 18));
   // HD or SD, when the camera gives both streams (kept on this device). HD looks better; SD is lighter.
   const twoStreams = cam.record !== cam.view;
-  let quality = 'hd';
-  try { quality = localStorage.getItem('evra.camQuality') === 'sd' ? 'sd' : 'hd'; } catch { /* default */ }
+  // Light mode (wall panels, old phones) starts on SD: decoding the HD stream is what made the panel stutter.
+  let quality = document.documentElement.hasAttribute('data-lite') ? 'sd' : 'hd';
+  try { const q = localStorage.getItem('evra.camQuality'); if (q === 'sd' || q === 'hd') quality = q; } catch { /* default */ }
   const streamId = () => (twoStreams && quality === 'hd' ? cam.record : cam.view);
   const qBtn = twoStreams ? h('button', { type: 'button', class: 'cam-glass cam-q', title: 'Görüntü kalitesi', 'aria-label': 'Görüntü kalitesi' }) : null;
   const paintQ = () => { if (qBtn) qBtn.textContent = quality === 'hd' ? 'HD' : 'SD'; };
@@ -1265,68 +1266,170 @@ function fileTime(name) {
 // ---- the saved clips and photos ---------------------------------------------------------------------------
 
 function clipsCard(cam, cleanup) {
-  const list = h('div', { class: 'cam-clips' });
+  const roll = h('div', { class: 'cam-roll' });
   const crumbs = h('div', { class: 'cam-crumbs' });
   const more = h('button', { type: 'button', class: 'btn small ghost', hidden: true }, 'Daha fazla göster');
   const frigateBtn = h('button', { type: 'button', class: 'btn small ghost', hidden: true }, icon('film', 16), 'Frigate');
   const refreshBtn = h('button', { type: 'button', class: 'icon-btn', title: 'Yenile', 'aria-label': 'Yenile' }, icon('refresh', 16));
   const mine = `${MEDIA}/${cam.slug}`;
   const back = h('button', { type: 'button', class: 'btn small ghost', hidden: true }, icon('camera', 16), 'Bu kameranın kayıtları');
+  const selectBtn = h('button', { type: 'button', class: 'btn small', hidden: true }, icon('check', 16), 'Seç');
+  const allBtn = h('button', { type: 'button', class: 'btn small ghost', hidden: true }, 'Tümünü seç');
+  const delSel = h('button', { type: 'button', class: 'btn small danger', hidden: true }, icon('trash', 16), 'Sil');
+  const delAll = h('button', { type: 'button', class: 'btn small ghost danger-text', hidden: true }, icon('trash', 16), 'Tüm kayıtları sil');
   const home = () => [{ id: MEDIA, title: 'Evra kayıtları' }, { id: mine, title: cam.area ? `${cam.name} · ${cam.area}` : cam.name }];
   let path = home();
-  let shown = 30;
+  let shown = 60;
+  let kids = [];
+  let selecting = false;
+  const picked = new Set();
+  // Photos load their picture only when they scroll into view, so a long roll stays smooth on a wall panel.
+  let seen = null;
+  const watchPhoto = (img, k) => {
+    if (!('IntersectionObserver' in window)) { fillPhoto(img, k); return; }
+    seen ||= new IntersectionObserver((entries) => entries.forEach((e) => {
+      if (!e.isIntersecting) return;
+      seen.unobserve(e.target);
+      fillPhoto(e.target, e.target._clip);
+    }), { rootMargin: '200px' });
+    img._clip = k;
+    seen.observe(img);
+  };
+  const fillPhoto = (img, k) => store.backend.resolveMedia(k.media_content_id).then((r) => { img.src = r.url; }).catch(() => {});
+  cleanup.push(() => seen?.disconnect());
+
+  const deletable = (k) => k.media_content_id.startsWith('media-source://media_source/local/') && k.can_play;
+  const isPhoto = (k) => /\.jpe?g$|\.png$/i.test(k.title) || k.media_class === 'image';
+  const whenOf = (k) => {
+    const t = fileTime(k.title);
+    return t ? new Date(t).toLocaleString('tr-TR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : k.title;
+  };
+  const dayOf = (t) => {
+    if (!t) return 'Diğer';
+    const d = new Date(t), today = new Date();
+    const days = Math.round((new Date(today.toDateString()) - new Date(d.toDateString())) / 864e5);
+    return days === 0 ? 'Bugün' : days === 1 ? 'Dün' : d.toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long' });
+  };
+
+  const paintBar = () => {
+    const anyDel = kids.some(deletable);
+    selectBtn.hidden = !anyDel;
+    selectBtn.replaceChildren(icon(selecting ? 'close' : 'check', 16), selecting ? 'Bitti' : 'Seç');
+    allBtn.hidden = !selecting;
+    allBtn.textContent = picked.size && picked.size === kids.filter(deletable).length ? 'Seçimi kaldır' : 'Tümünü seç';
+    delSel.hidden = !selecting;
+    delSel.disabled = !picked.size;
+    delSel.replaceChildren(icon('trash', 16), `Sil (${picked.size})`);
+    delAll.hidden = selecting || !anyDel;
+    roll.classList.toggle('selecting', selecting);
+  };
 
   const load = async () => {
     const b = store.backend;
-    if (!live() || !b?.browseMedia) { list.replaceChildren(h('p', { class: 'muted small' }, 'Örnek evde kayıt yok. Ana Sistem’e bağlanınca kameranın kayıtları burada listelenir.')); return; }
+    picked.clear();
+    if (!live() || !b?.browseMedia) { kids = []; paintBar(); roll.replaceChildren(h('p', { class: 'muted small' }, 'Örnek evde kayıt yok. Ana Sistem’e bağlanınca kameranın kayıtları burada listelenir.')); return; }
     const here = path[path.length - 1];
     back.hidden = here.id === mine || (path.length === 1 && here.id === MEDIA);
     crumbs.replaceChildren(...path.map((p, i) => {
       const a = h('button', { type: 'button', class: 'link-btn' }, p.title);
-      a.addEventListener('click', () => { path = path.slice(0, i + 1); shown = 30; load(); });
+      a.addEventListener('click', () => { path = path.slice(0, i + 1); shown = 60; selecting = false; load(); });
       return i ? [' › ', a] : a;
     }).flat());
-    list.replaceChildren(h('p', { class: 'muted small' }, 'Yükleniyor…'));
+    roll.replaceChildren(h('p', { class: 'muted small' }, 'Yükleniyor…'));
     let res;
     try { res = await b.browseMedia(here.id); } catch { res = null; }
-    const kids = [...(res?.children || [])];
+    kids = [...(res?.children || [])];
     if (here.id.startsWith(MEDIA)) kids.sort((a, c) => (fileTime(c.title) || 0) - (fileTime(a.title) || 0));
+    paintBar();
     if (!kids.length) {
       more.hidden = true;
       const where = h('p', { class: 'muted small' }, `Ana Sistem’deki klasör: ${here.id.startsWith(MEDIA) ? here.id.replace('media-source://media_source/local', '/media') : here.id}`);
-      if (here.id !== mine) { list.replaceChildren(h('p', { class: 'muted small' }, res ? 'Bu klasör boş.' : 'Bu klasör açılamadı.'), where); return; }
+      if (here.id !== mine) { roll.replaceChildren(h('p', { class: 'muted small' }, res ? 'Bu klasör boş.' : 'Bu klasör açılamadı.'), where); return; }
       // This camera has nothing yet: show what other folders have (another camera, an older name).
       const others = ((await b.browseMedia(MEDIA).catch(() => null))?.children || []).filter((k) => k.can_expand && k.media_content_id !== mine);
-      list.replaceChildren(h('p', { class: 'muted small' }, 'Bu kameranın henüz kaydı yok. “Fotoğraf çek”, “kaydet” ya da hareket kaydıyla ilk kayıt burada görünür.'), where,
-        ...(others.length ? [h('p', { class: 'muted small' }, 'Diğer kayıt klasörleri:'), ...others.map((k) => clipRow(k))] : []));
+      roll.replaceChildren(h('p', { class: 'muted small' }, 'Bu kameranın henüz kaydı yok. “Fotoğraf çek”, “kaydet” ya da hareket kaydıyla ilk kayıt burada görünür.'), where,
+        ...(others.length ? [h('p', { class: 'muted small' }, 'Diğer kayıt klasörleri:'), h('div', { class: 'cam-roll-grid' }, others.map((k) => tile(k)))] : []));
       return;
     }
-    list.replaceChildren(...kids.slice(0, shown).map((k) => clipRow(k)));
+    draw();
+  };
+
+  // The roll: newest first, grouped by day.
+  const draw = () => {
+    seen?.disconnect();
+    const groups = new Map();
+    for (const k of kids.slice(0, shown)) {
+      const day = k.can_expand ? 'Klasörler' : dayOf(fileTime(k.title));
+      if (!groups.has(day)) groups.set(day, []);
+      groups.get(day).push(k);
+    }
+    roll.replaceChildren(...[...groups].map(([day, list]) => h('section', { class: 'cam-roll-day' },
+      h('h4', null, day, h('span', { class: 'muted' }, ` · ${list.length}`)),
+      h('div', { class: 'cam-roll-grid' }, list.map((k) => tile(k))))));
     more.hidden = kids.length <= shown;
   };
-  const clipRow = (k) => {
+
+  const tile = (k) => {
     const t = fileTime(k.title);
-    const when = t ? new Date(t).toLocaleString('tr-TR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : k.title;
-    const isPhoto = /\.jpe?g$|\.png$/i.test(k.title) || k.media_class === 'image';
-    const open = h('button', { type: 'button', class: 'cam-clip-open' },
-      k.thumbnail && !k.thumbnail.startsWith('/') ? h('img', { src: k.thumbnail, alt: '', loading: 'lazy' }) : h('span', { class: 'cam-clip-ic' }, icon(k.can_expand ? 'folder' : isPhoto ? 'camera' : 'play', 18)),
-      h('span', null, h('strong', null, when), h('small', { class: 'muted' }, k.can_expand ? 'Klasör' : isPhoto ? 'Fotoğraf' : 'Video')));
-    open.addEventListener('click', () => {
-      if (k.can_expand) { path = [...path, { id: k.media_content_id, title: k.title }]; shown = 30; load(); return; }
-      play(k, when);
+    const photo = isPhoto(k);
+    const thumb = k.thumbnail && !k.thumbnail.startsWith('/') ? h('img', { src: k.thumbnail, alt: '', loading: 'lazy', decoding: 'async' }) : null;
+    let pic = thumb;
+    if (!pic && photo && deletable(k)) { pic = h('img', { alt: '', decoding: 'async' }); watchPhoto(pic, k); }
+    const time = t ? new Date(t).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }) : k.title;
+    const btn = h('button', { type: 'button', class: `cam-tile${picked.has(k.media_content_id) ? ' picked' : ''}`, 'aria-label': `${k.can_expand ? 'Klasör' : photo ? 'Fotoğraf' : 'Video'} ${k.can_expand ? k.title : whenOf(k)}` },
+      h('span', { class: 'cam-tile-pic' }, icon(k.can_expand ? 'folder' : photo ? 'camera' : 'film', 26), pic), // the icon shows until the picture arrives
+      !k.can_expand && !photo ? h('span', { class: 'cam-tile-badge' }, icon('play', 12)) : null,
+      h('span', { class: 'cam-tile-time' }, k.can_expand ? k.title : time),
+      deletable(k) ? h('span', { class: 'cam-tile-check', 'aria-hidden': 'true' }, icon('check', 14)) : null);
+    if (deletable(k)) btn.setAttribute('aria-pressed', String(picked.has(k.media_content_id)));
+    btn.addEventListener('click', () => {
+      if (k.can_expand) { path = [...path, { id: k.media_content_id, title: k.title }]; shown = 60; selecting = false; load(); return; }
+      if (selecting) {
+        if (!deletable(k)) return;
+        const on = !picked.has(k.media_content_id);
+        if (on) picked.add(k.media_content_id); else picked.delete(k.media_content_id);
+        btn.classList.toggle('picked', on);
+        btn.setAttribute('aria-pressed', String(on));
+        paintBar();
+        return;
+      }
+      const items = kids.filter((x) => !x.can_expand);
+      play(items, items.indexOf(k), { whenOf, onDelete: load });
     });
-    const del = k.media_content_id.startsWith('media-source://media_source/local/') && k.can_play
-      ? h('button', { type: 'button', class: 'icon-btn', title: 'Sil', 'aria-label': `${when} sil` }, icon('trash', 16)) : null;
-    del?.addEventListener('click', async () => {
-      if (!confirm(`${when} kaydı silinsin mi?`)) return;
-      try { await store.backend.removeMedia(k.media_content_id); load(); } catch (e) { toast(`Silinemedi: ${e.message}`, 'error'); }
-    });
-    return h('div', { class: 'cam-clip' }, open, del);
+    return btn;
   };
-  more.addEventListener('click', () => { shown += 30; load(); });
+
+  const removeMany = async (ids, label) => {
+    if (!ids.length || !confirm(`${label} silinsin mi? Bu geri alınamaz.`)) return;
+    const btns = [delSel, delAll, selectBtn, allBtn];
+    btns.forEach((x) => { x.disabled = true; });
+    let failed = 0;
+    for (let i = 0; i < ids.length; i++) {
+      delSel.lastChild.textContent = `Siliniyor ${i + 1}/${ids.length}`;
+      try { await store.backend.removeMedia(ids[i]); } catch { failed++; }
+    }
+    btns.forEach((x) => { x.disabled = false; });
+    toast(failed ? `${ids.length - failed} kayıt silindi, ${failed} kayıt silinemedi.` : `${ids.length} kayıt silindi.`, failed ? 'error' : undefined);
+    selecting = false;
+    load();
+  };
+
+  selectBtn.addEventListener('click', () => { selecting = !selecting; picked.clear(); draw(); paintBar(); });
+  allBtn.addEventListener('click', () => {
+    const all = kids.filter(deletable).map((k) => k.media_content_id);
+    if (picked.size === all.length) picked.clear(); else all.forEach((id) => picked.add(id));
+    if (shown < kids.length && picked.size) shown = kids.length; // show everything that is selected
+    draw(); paintBar();
+  });
+  delSel.addEventListener('click', () => removeMany([...picked], `${picked.size} kayıt`));
+  delAll.addEventListener('click', () => {
+    const all = kids.filter(deletable).map((k) => k.media_content_id);
+    removeMany(all, `Bu klasördeki ${all.length} kaydın hepsi`);
+  });
+  more.addEventListener('click', () => { shown += 60; draw(); });
   refreshBtn.addEventListener('click', load);
-  frigateBtn.addEventListener('click', () => { path = [{ id: 'media-source://frigate', title: 'Frigate' }]; shown = 30; load(); });
-  const onNew = () => { if (path[path.length - 1].id === mine) load(); };
+  frigateBtn.addEventListener('click', () => { path = [{ id: 'media-source://frigate', title: 'Frigate' }]; shown = 60; selecting = false; load(); });
+  const onNew = () => { if (path[path.length - 1].id === mine && !selecting) load(); };
   window.addEventListener('evra-cam-clips', onNew);
   cleanup.push(() => window.removeEventListener('evra-cam-clips', onNew));
   // Frigate (if installed) shows up among the media sources.
@@ -1335,26 +1438,82 @@ function clipsCard(cam, cleanup) {
       if ((r?.children || []).some((c) => /frigate/.test(c.media_content_id))) frigateBtn.hidden = false;
     }).catch(() => {});
   }
-  back.addEventListener('click', () => { path = home(); shown = 30; load(); });
+  back.addEventListener('click', () => { path = home(); shown = 60; selecting = false; load(); });
   load();
-  return card({ title: 'Kayıtlar', iconName: 'film', className: 'cam-clips-card', extra: refreshBtn },
-    h('div', { class: 'cam-clip-tools' }, back, frigateBtn), crumbs, list, more);
+  return card({ title: 'Kamera makarası', iconName: 'film', className: 'cam-clips-card', extra: refreshBtn },
+    h('div', { class: 'cam-clip-tools' }, back, frigateBtn, selectBtn, allBtn, delSel, delAll), crumbs, roll, more);
 }
 
-async function play(item, when) {
-  let src;
-  try { src = await store.backend.resolveMedia(item.media_content_id); } catch (e) { toast(`Açılamadı: ${e.message}`, 'error'); return; }
-  const isImg = /^image\//.test(src.mime_type || '') || /\.jpe?g|\.png/i.test(src.url);
-  const media = isImg ? h('img', { src: src.url, alt: when }) : h('video', { src: src.url, controls: true, autoplay: true, playsinline: true });
+// The player: one clip or photo at a time, with the previous/next ones a swipe or an arrow key away.
+async function play(items, index, { whenOf, onDelete }) {
+  let i = index;
+  const title = h('strong');
+  const stage = h('div', { class: 'cam-player-stage' });
   const close = h('button', { type: 'button', class: 'icon-btn cam-player-x', 'aria-label': 'Kapat', title: 'Kapat' }, icon('close', 20));
-  const save = h('a', { class: 'btn small', href: src.url, download: item.title, target: '_blank', rel: 'noopener' }, icon('download', 16), 'İndir');
-  const box = h('div', { class: 'cam-player', role: 'dialog', 'aria-label': when },
-    h('div', { class: 'cam-player-box' }, h('div', { class: 'cam-player-head' }, h('strong', null, when), save, close), media));
-  const shut = () => { media.pause?.(); media.removeAttribute('src'); box.remove(); document.removeEventListener('keydown', esc); };
-  const esc = (e) => { if (e.key === 'Escape') shut(); };
+  const save = h('a', { class: 'btn small', target: '_blank', rel: 'noopener' }, icon('download', 16), 'İndir');
+  const del = h('button', { type: 'button', class: 'btn small ghost danger-text' }, icon('trash', 16), 'Sil');
+  const prev = h('button', { type: 'button', class: 'icon-btn cam-player-nav prev', 'aria-label': 'Önceki (daha yeni)', title: 'Önceki' }, icon('left', 22));
+  const next = h('button', { type: 'button', class: 'icon-btn cam-player-nav next', 'aria-label': 'Sonraki (daha eski)', title: 'Sonraki' }, icon('right', 22));
+  const count = h('span', { class: 'muted small' });
+  const box = h('div', { class: 'cam-player', role: 'dialog', 'aria-modal': 'true' },
+    h('div', { class: 'cam-player-box' }, h('div', { class: 'cam-player-head' }, title, count, save, del, close), h('div', { class: 'cam-player-body' }, prev, stage, next)));
+  let deleted = false;
+  const show = async () => {
+    const item = items[i];
+    const when = whenOf(item);
+    title.textContent = when;
+    box.setAttribute('aria-label', when);
+    count.textContent = `${i + 1} / ${items.length}`;
+    prev.disabled = i <= 0;
+    next.disabled = i >= items.length - 1;
+    del.hidden = !item.media_content_id.startsWith('media-source://media_source/local/');
+    stage.querySelector('video')?.pause();
+    stage.replaceChildren(h('p', { class: 'muted small' }, 'Yükleniyor…'));
+    let src;
+    try { src = await store.backend.resolveMedia(item.media_content_id); } catch (e) { stage.replaceChildren(h('p', { class: 'muted small' }, `Açılamadı: ${e.message}`)); return; }
+    if (items[i] !== item) return; // moved on meanwhile
+    const isImg = /^image\//.test(src.mime_type || '') || /\.jpe?g|\.png/i.test(src.url);
+    stage.replaceChildren(isImg ? h('img', { src: src.url, alt: when }) : h('video', { src: src.url, controls: true, autoplay: true, playsinline: true }));
+    save.href = src.url;
+    save.download = item.title;
+  };
+  const go = (d) => { const j = i + d; if (j < 0 || j >= items.length) return; i = j; show(); };
+  const shut = () => {
+    const v = stage.querySelector('video');
+    if (v) { v.pause(); v.removeAttribute('src'); }
+    box.remove();
+    document.removeEventListener('keydown', keys);
+    if (deleted) onDelete?.();
+  };
+  const keys = (e) => {
+    if (e.key === 'Escape') shut();
+    else if (e.key === 'ArrowLeft') go(-1);
+    else if (e.key === 'ArrowRight') go(1);
+  };
+  let x0 = null;
+  stage.addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; }, { passive: true });
+  stage.addEventListener('touchend', (e) => {
+    if (x0 == null) return;
+    const dx = e.changedTouches[0].clientX - x0;
+    x0 = null;
+    if (Math.abs(dx) > 50) go(dx > 0 ? -1 : 1);
+  });
+  prev.addEventListener('click', () => go(-1));
+  next.addEventListener('click', () => go(1));
+  del.addEventListener('click', async () => {
+    const item = items[i];
+    if (!confirm(`${whenOf(item)} kaydı silinsin mi?`)) return;
+    try { await store.backend.removeMedia(item.media_content_id); } catch (e) { toast(`Silinemedi: ${e.message}`, 'error'); return; }
+    deleted = true;
+    items.splice(i, 1);
+    if (!items.length) { shut(); return; }
+    i = Math.min(i, items.length - 1);
+    show();
+  });
   close.addEventListener('click', shut);
   box.addEventListener('click', (e) => { if (e.target === box) shut(); });
-  document.addEventListener('keydown', esc);
+  document.addEventListener('keydown', keys);
   document.body.append(box);
   close.focus();
+  show();
 }

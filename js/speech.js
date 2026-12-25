@@ -90,7 +90,9 @@ export const speakingId = () => current?.id ?? null;
 // The browser's speech service (Google or Apple) turns the voice into text; Evra gets
 // only the text and never records or keeps audio.
 const Recognition = typeof window !== 'undefined' ? (window.SpeechRecognition || window.webkitSpeechRecognition || null) : null;
-export const canListen = () => Boolean(Recognition) && Boolean(window.isSecureContext);
+// Android's WebView (Fully Kiosk on wall panels) may have the object but no working speech service.
+export const inWebView = () => typeof navigator !== 'undefined' && /; wv\)/.test(navigator.userAgent);
+export const canListen = () => Boolean(Recognition) && Boolean(window.isSecureContext) && !inWebView();
 
 const LISTEN_ERRORS = {
   'not-allowed': 'Mikrofon izni verilmedi. Tarayıcının adres çubuğundan mikrofona izin verin.',

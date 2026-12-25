@@ -196,7 +196,8 @@ export function renderSettings(root, cleanup, { reconnect, query }) {
       card({ title: 'Bu cihaz', iconName: 'tablet' },
         settingRow('Açılış sayfası', 'Uygulama açılınca ilk görünen sayfa.', startSel),
         awakeSwitch ? settingRow('Ekranı açık tut', 'Duvar ekranı için: Evra açıkken ekran kararmaz. Telefonda pili daha çabuk bitirir.', awakeSwitch) : null,
-        wakeSwitch ? settingRow(`"Hey ${assistantName()}" ile uyandır`, `Elleriniz doluyken: "Hey ${assistantName()}" deyin, sonra sorunuzu sorun. Açıkken bu cihaz ortamı dinler ve ses, tarayıcının ses tanıma hizmetine (Google) gider; yalnızca duvar paneli gibi sabit cihazlarda açın. Uygulama arka plandayken dinlemez.`, wakeSwitch) : null,
+        wakeSwitch ? settingRow(`"Hey ${assistantName()}" ile uyandır`, `Elleriniz doluyken: "Hey ${assistantName()}" deyin, sonra sorunuzu sorun. Açıkken bu cihaz ortamı dinler ve ses, tarayıcının ses tanıma hizmetine (Google) gider; yalnızca duvar paneli gibi sabit cihazlarda açın. Uygulama arka plandayken dinlemez.`, wakeSwitch)
+          : settingRow(`"Hey ${assistantName()}" ile uyandır`, 'Bu cihazda çalışmaz: tarayıcısında ses tanıma yok (duvar panelindeki Fully Kiosk ya da http:// adresi gibi). Telefonda veya bilgisayarda Chrome ya da Edge ile https adresinden kullanılabilir.', null),
         h('a', { class: 'setting-link', href: '#/notifications' }, icon('bell', 18), h('span', null, 'Bildirimler'), icon('right', 16))),
     ],
     home: () => [

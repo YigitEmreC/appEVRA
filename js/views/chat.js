@@ -263,7 +263,7 @@ function chatView(root, cleanup, prefill = '') {
   cleanup.push(stopSpeaking); // leaving the tab stops the voice
   // Developer mode: talk out loud, EvrAI's personality, and the (i) habit suggestions.
   const liveBtn = canTalkLive() ? h('button', { class: 'btn ghost small dev-only live-btn', type: 'button', 'aria-pressed': 'false' }, icon('waves', 14), 'Canlı konuş') : null;
-  const personaBtn = h('button', { class: 'btn ghost small dev-only persona-btn', type: 'button', 'aria-haspopup': 'dialog' });
+  const personaBtn = h('button', { class: 'btn ghost small persona-btn', type: 'button', 'aria-haspopup': 'dialog' });
   const paintPersona = (pr = activePersona()) => {
     personaBtn.replaceChildren(icon('face', 14), pr.name);
     personaBtn.title = `EvrAI'nın kişiliği: ${pr.name}. Değiştirmek için dokunun.`;
@@ -482,7 +482,7 @@ Hata: ${p.result || 'bilinmiyor'}`); } catch { /* storage blocked */ }
           session: chat.session, message: text, home, lang: getLang(),
           ...(repair ? { repair: repair.repair } : {}),
           // Developer mode: EvrAI's chosen personality; for everyone: the name the household gave it.
-          persona: isDev() ? personaForServer() : { call: assistantName() },
+          persona: personaForServer(),
         }),
       });
       const j = await res.json().catch(() => ({}));
@@ -787,7 +787,7 @@ Hata: ${p.result || 'bilinmiyor'}`); } catch { /* storage blocked */ }
   window.addEventListener('evra-prefs', onPrefs);
   cleanup.push(() => window.removeEventListener('evra-prefs', onPrefs));
 
-  // ---- personality and habit suggestions (developer mode) ----
+  // ---- personality (everyone) and habit suggestions (developer mode) ----
   personaBtn.addEventListener('click', () => openPersonas({ onChange: paintPersona }));
   cleanup.push(onPersonas(() => paintPersona()));
   loadPersonas().then(() => { if (alive) paintPersona(); }).catch(() => {});

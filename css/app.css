@@ -2442,7 +2442,7 @@ button, a, .nav-item, .room-chip { touch-action: manipulation; }
    filters, and card shadows. A wall panel's GPU can't keep up, so light mode draws them flat. */
 :root[data-lite] .hm-svg, :root[data-lite] .icon, :root[data-lite] .icon * { filter: none !important; }
 :root[data-lite] .card, :root[data-lite] .tile, :root[data-lite] .device, :root[data-lite] .btn { box-shadow: none !important; }
-:root[data-lite] .cz-preview-glow, :root[data-lite] .edit-whole { animation: none !important; }
+:root[data-lite] .cz-preview-glow, :root[data-lite] .edit-whole, :root[data-lite] .cam-frame.loading::before, :root[data-lite] .cam-live-dot { animation: none !important; }
 
 /* The puppet's gloves follow the theme like the badge mascot's rings (js/mascot.js); the
    house itself keeps its blue. */
@@ -2828,13 +2828,26 @@ button.support-opt { font: inherit; text-align: left; cursor: pointer; width: 10
 .cam-steps { display: grid; gap: 6px; padding-left: 20px; margin: 10px 0 14px; }
 .cam-clip-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .cam-crumbs { font-size: 13px; margin-bottom: 8px; color: var(--muted); }
-.cam-clips { display: grid; gap: 6px; }
-.cam-clip { display: flex; align-items: center; gap: 8px; }
-.cam-clip-open { flex: 1; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--text); text-align: left; cursor: pointer; }
-.cam-clip-open:hover { background: var(--card-2); }
-.cam-clip-open img { width: 64px; height: 36px; object-fit: cover; border-radius: 6px; }
-.cam-clip-open > span:last-child { display: grid; }
-.cam-clip-ic { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--card-2); color: var(--accent); }
+/* Camera roll (views/cameras.js clipsCard): newest first, a grid of tiles per day. */
+.cam-roll { display: grid; gap: 14px; }
+.cam-roll-day h4 { margin: 0 0 8px; font-size: 13px; font-weight: 600; text-transform: capitalize; }
+.cam-roll-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 6px; }
+.cam-tile { position: relative; aspect-ratio: 16 / 10; padding: 0; overflow: hidden; border: 0; border-radius: 10px; background: var(--card-2); color: var(--accent); cursor: pointer; content-visibility: auto; contain-intrinsic-size: 112px 70px; }
+.cam-tile-pic { position: absolute; inset: 0; display: grid; place-items: center; }
+.cam-tile-pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.cam-tile-pic img:not([src]) { display: none; }
+.cam-tile-time { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 7px 4px; font-size: 11px; font-weight: 600; color: #fff; text-align: left; background: linear-gradient(transparent, rgb(0 0 0 / 0.6)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cam-tile-badge { position: absolute; top: 5px; right: 5px; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; background: rgb(0 0 0 / 0.55); color: #fff; }
+.cam-tile-check { position: absolute; top: 5px; left: 5px; width: 22px; height: 22px; display: none; place-items: center; border-radius: 50%; border: 2px solid #fff; background: rgb(0 0 0 / 0.35); color: transparent; }
+.cam-roll.selecting .cam-tile-check { display: grid; }
+.cam-tile.picked { outline: 3px solid var(--accent); outline-offset: -3px; }
+.cam-tile.picked .cam-tile-check { background: var(--accent); border-color: var(--accent); color: var(--accent-ink, #fff); }
+.cam-tile:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.btn.danger-text { color: var(--danger); }
+.cam-player-body { position: relative; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 6px; }
+.cam-player-stage { min-height: 200px; display: grid; place-items: center; touch-action: pan-y; }
+.cam-player-nav:disabled { visibility: hidden; }
+@media (max-width: 640px) { .cam-player-body { grid-template-columns: 1fr; } .cam-player-nav { display: none; } }
 .cam-player { position: fixed; inset: 0; z-index: 300; display: grid; place-items: center; padding: 16px; background: rgb(0 0 0 / 0.7); }
 .cam-player-box { width: min(960px, 100%); max-height: 100%; display: grid; gap: 10px; padding: 12px; border-radius: 16px; background: var(--card); }
 .cam-player-head { display: flex; align-items: center; gap: 10px; }
