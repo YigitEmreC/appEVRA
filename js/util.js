@@ -63,8 +63,14 @@ export function relTime(iso) {
   return `${Math.round(s / 86400)} gün önce`;
 }
 
-export const clockText = (d = new Date()) => d.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
-export const hourText = (t) => new Date(t).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+let homeZone;
+/** Home Assistant's time zone: a wall panel left on another zone still shows the home's time. */
+export function setHomeZone(tz) {
+  try { new Intl.DateTimeFormat('tr-TR', { timeZone: tz }); homeZone = tz; } catch { homeZone = undefined; }
+}
+export const zoneOpt = () => (homeZone ? { timeZone: homeZone } : {});
+export const clockText = (d = new Date()) => d.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', ...zoneOpt() });
+export const hourText = (t) => new Date(t).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', ...zoneOpt() });
 
 // Colour helpers for the light strip.
 export function lightCss(s) {

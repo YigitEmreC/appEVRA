@@ -1,6 +1,6 @@
 import { HOME } from './config.js';
 import { store } from './store.js';
-import { h, clockText, loadSettings, loadSiteConfig, setPrefs, effectiveTheme, toast, applyLite } from './util.js';
+import { h, clockText, zoneOpt, loadSettings, loadSiteConfig, setPrefs, effectiveTheme, toast, applyLite } from './util.js';
 import { icon } from './icons.js';
 import { mascot } from './mascot.js';
 import { syncWake } from './wake.js';
@@ -292,7 +292,7 @@ let currentView = null;
 let currentTitle = '';
 function drawHeader() {
   if (!currentView) return;
-  const date = new Date().toLocaleDateString('tr-TR', { weekday: 'short', day: 'numeric', month: 'short' });
+  const date = new Date().toLocaleDateString('tr-TR', { weekday: 'short', day: 'numeric', month: 'short', ...zoneOpt() });
   titleText.textContent = currentView.id === 'home' ? greeting() : currentTitle || currentView.title;
   subText.textContent = currentView.id === 'home' ? `${HOME.room} · ${date} · ${clockText()}` : `${date} · ${clockText()}`;
 }

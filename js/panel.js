@@ -9,7 +9,7 @@
 // All of it uses only the panel's screen and speaker and what every Home Assistant has.
 
 import { store, userDevices, deviceEntities, deviceName, areaName } from './store.js';
-import { h, toast, loadSettings, setPrefs, clockText } from './util.js';
+import { h, toast, loadSettings, setPrefs, clockText, zoneOpt, setHomeZone } from './util.js';
 import { icon } from './icons.js';
 import { outsideNow } from './weather.js';
 import { inWebView } from './speech.js';
@@ -123,14 +123,33 @@ function drawIdle() {
   const inside = insideTemp();
   idleEl.replaceChildren(h('div', { class: 'idle-box', style: { transform: `translate(${Math.round(Math.random() * 40 - 20)}px, ${Math.round(Math.random() * 40 - 20)}px)` } },
     h('div', { class: 'idle-clock' }, clockText(now)),
-    h('div', { class: 'idle-date' }, now.toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long' })),
+    h('div', { class: 'idle-date' }, now.toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long', ...zoneOpt() })),
     h('div', { class: 'idle-weather' },
       out ? h('span', null, icon(out.icon || 'cloud', 28), `Dışarı ${Math.round(out.temperature)}°${out.text ? ` · ${out.text}` : ''}`) : null,
       inside != null ? h('span', null, icon('thermometer', 28), `İçeri ${inside.toLocaleString('tr-TR', { maximumFractionDigits: 1 })}°`) : null),
     nextTimerText() ? h('div', { class: 'idle-timer' }, icon('clock', 24), nextTimerText()) : null));
 }
+// A theme without a moving background gets this one on the idle screen.
+const IDLE_SKY = { sky: 'glow aurora stars mountains', vars: { '--m1': '#2dffb0', '--m2': '#7c5cff', '--m3': '#22d3ee', '--sky-op': '0.75' } };
+let lentSky = false;
+function idleSky(on) {
+  const root = document.documentElement;
+  root.classList.toggle('idle-on', on);
+  if (on && !root.hasAttribute('data-sky')) {
+    root.setAttribute('data-sky', IDLE_SKY.sky);
+    root.setAttribute('data-sky-tone', 'dark');
+    for (const [k, v] of Object.entries(IDLE_SKY.vars)) root.style.setProperty(k, v);
+    lentSky = true;
+  } else if (!on && lentSky) {
+    root.removeAttribute('data-sky');
+    root.removeAttribute('data-sky-tone');
+    for (const k of Object.keys(IDLE_SKY.vars)) root.style.removeProperty(k);
+    lentSky = false;
+  }
+}
 function showIdle() {
   if (idleEl) return;
+  idleSky(true);
   idleEl = h('div', { class: 'idle-screen', role: 'button', 'aria-label': 'Ekrana dönmek için dokunun' });
   idleEl.addEventListener('pointerdown', (e) => { e.preventDefault(); hideIdle(); });
   document.body.append(idleEl);
@@ -140,6 +159,7 @@ function showIdle() {
 function hideIdle() {
   lastTouch = Date.now();
   clearInterval(idleTimer);
+  if (idleEl) idleSky(false);
   idleEl?.remove();
   idleEl = null;
 }
@@ -202,6 +222,9 @@ function sheet(title, body) {
   return { overlay, close };
 }
 
+// Real lights and relays the catalog knows; an unknown switch may run a fridge or the modem.
+const isLight = (d, id) => id.startsWith('light.') || (id.startsWith('switch.') && ['light', 'relay'].includes(productForDevice(d)?.kind));
+
 // 4: what's still on or open
 function leaveItems() {
   const out = [];
@@ -211,8 +234,7 @@ function leaveItems() {
     const dom = id.split('.')[0], dc = s.attributes?.device_class;
     const room = areaName(e.area_id || d.area_id);
     const name = `${s.attributes?.friendly_name || deviceName(d)}${room ? ` · ${room}` : ''}`;
-    // Ticked only for real lights and relays the catalog knows; an unknown switch may run a fridge or the modem.
-    const knownLight = dom === 'light' || (dom === 'switch' && ['light', 'relay'].includes(productForDevice(d)?.kind));
+    const knownLight = isLight(d, id);
     if (knownLight && s.state === 'on') out.push({ id, name, kind: 'light', pick: true });
     else if (dom === 'switch' && s.state === 'on') out.push({ id, name, kind: 'plug', pick: false });
     else if (dom === 'media_player' && ['on', 'playing', 'paused', 'idle'].includes(s.state)) out.push({ id, name, kind: 'tv', pick: true });
@@ -312,6 +334,46 @@ function openShop() {
   load();
 }
 
+/** Panel Home: one big button per room that switches its lights, and the way to every device in detail. */
+export function panelRooms(cleanup) {
+  const grid = h('div', { class: 'panel-rooms' });
+  let stop = () => {};
+  const roomLights = () => {
+    const by = new Map();
+    for (const d of userDevices()) for (const e of deviceEntities(d.id)) {
+      const area = e.area_id || d.area_id;
+      if (!area || e.entity_category || !isLight(d, e.entity_id)) continue;
+      if (!by.has(area)) by.set(area, []);
+      by.get(area).push(e.entity_id);
+    }
+    return [...store.areas.values()].filter((a) => by.has(a.area_id)).sort((a, b) => a.name.localeCompare(b.name, 'tr')).map((a) => ({ a, ids: by.get(a.area_id) }));
+  };
+  const all = h('a', { class: 'room-btn all', href: '#/devices' }, icon('devices', 26), h('span', null, h('strong', null, 'Tüm cihazlar'), h('small', null, 'Ayrıntılar, odalar, ayarlar')));
+  // Built when rooms or devices change; a light switching only repaints its room's button.
+  const build = () => {
+    stop();
+    const rooms = roomLights().map(({ a, ids }) => {
+      const sub = h('small');
+      const btn = h('button', { class: 'room-btn', type: 'button' }, icon('bulb', 26), h('span', null, h('strong', null, a.name), sub));
+      let on = 0;
+      const paint = () => {
+        on = ids.filter((id) => store.get(id)?.state === 'on').length;
+        btn.classList.toggle('on', on > 0);
+        btn.setAttribute('aria-pressed', String(on > 0));
+        sub.textContent = on ? `${on} ışık açık` : 'Işıklar kapalı';
+      };
+      btn.addEventListener('click', () => store.call('homeassistant', on ? 'turn_off' : 'turn_on', { entity_id: ids }).catch(() => { /* toast shown */ }));
+      return { btn, paint, ids };
+    });
+    grid.replaceChildren(...rooms.map((r) => r.btn), all);
+    const offs = rooms.map((r) => store.watch(r.ids, r.paint));
+    stop = () => offs.forEach((off) => off());
+  };
+  cleanup.push(store.onRegistry(build));
+  cleanup.push(() => stop());
+  return h('section', { class: 'panel-rooms-wrap' }, h('h2', { class: 'section-title' }, 'Odalar'), grid);
+}
+
 /** The panel buttons on Home: "Evden çıkıyorum", the timer and the shopping list (those switched on). */
 export function panelRow(cleanup) {
   const shop = panelOn('shop') && shopEntity() && typeof store.backend?.todoItems === 'function';
@@ -342,5 +404,9 @@ export function initPanel() {
   setInterval(checkIdle, 5000);
   setInterval(checkNight, 60000);
   window.addEventListener('evra-prefs', () => { checkNight(); checkAlarm(); if (!panelOn('idle')) hideIdle(); });
-  store.onStatus((s) => { if (s.state === 'connected') checkNight(); });
+  store.onStatus((s) => {
+    if (s.state !== 'connected') return;
+    checkNight();
+    store.backend?.haConfig?.().then((c) => setHomeZone(c?.time_zone)).catch(() => { /* the device's own zone stays */ });
+  });
 }
