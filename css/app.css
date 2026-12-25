@@ -1540,7 +1540,7 @@ textarea.json {
    motion that answers every tap (turned off by prefers-reduced-motion below).
    ========================================================================= */
 :root { --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1); --spring: cubic-bezier(0.3, 1.5, 0.5, 1); }
-html { overscroll-behavior-y: none; }
+html { overscroll-behavior-y: none; touch-action: pan-x pan-y; } /* no pinch or double-tap zoom: the app has its own size setting */
 body { overscroll-behavior-y: none; }
 button, a, .nav-item, .room-chip { touch-action: manipulation; }
 .nav, .btn, .theme-btn, .quick-btn, .room-chip, .segmented, .status-pill, .top-title { -webkit-user-select: none; user-select: none; }

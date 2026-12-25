@@ -375,6 +375,8 @@ window.addEventListener('evra-custom', (e) => {
 });
 
 window.addEventListener('hashchange', route);
+// iPhone Safari ignores user-scalable=no: its pinch gesture is stopped here.
+document.addEventListener('gesturestart', (e) => e.preventDefault());
 // Notifications sent by automations in demo mode show as a toast.
 window.addEventListener('demo-notify', (e) => toast(`Bildirim: ${e.detail}`));
 // The ones meant for phones also appear as real notifications when they're on here.
