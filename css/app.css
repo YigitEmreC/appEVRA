@@ -2438,6 +2438,11 @@ button, a, .nav-item, .room-chip { touch-action: manipulation; }
 :root[data-lite] .mascot-hand { animation: none !important; }
 :root[data-lite] .card, :root[data-lite] .tile, :root[data-lite] .btn { transition-duration: 0s !important; }
 :root[data-lite] .msg { animation: none; }
+/* Repainted on every device change: the house model's big drop shadow, the icons' glow and texture
+   filters, and card shadows. A wall panel's GPU can't keep up, so light mode draws them flat. */
+:root[data-lite] .hm-svg, :root[data-lite] .icon, :root[data-lite] .icon * { filter: none !important; }
+:root[data-lite] .card, :root[data-lite] .tile, :root[data-lite] .device, :root[data-lite] .btn { box-shadow: none !important; }
+:root[data-lite] .cz-preview-glow, :root[data-lite] .edit-whole { animation: none !important; }
 
 /* The puppet's gloves follow the theme like the badge mascot's rings (js/mascot.js); the
    house itself keeps its blue. */

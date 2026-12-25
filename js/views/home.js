@@ -261,9 +261,13 @@ export function renderHome(root, cleanup) {
   loadPlan().then(() => draw()).catch(() => { /* the automatic plan stays */ });
 
   // Safety alerts across the whole home. They can't be moved or hidden.
+  let shownAlerts = null;
   const drawAlerts = () => {
     const active = [...store.states.values()].filter((s) => s.entity_id.startsWith('binary_sensor.') && s.state === 'on'
       && ['smoke', 'gas', 'moisture'].includes(s.attributes.device_class));
+    const key = active.map((s) => s.entity_id).join();
+    if (key === shownAlerts) return;
+    shownAlerts = key;
     alerts.replaceChildren(...active.map((s) => {
       const what = { smoke: 'Duman algılandı', gas: 'Gaz algılandı', moisture: 'Su kaçağı algılandı' }[s.attributes.device_class];
       const where = areaName(entityArea(s.entity_id));
