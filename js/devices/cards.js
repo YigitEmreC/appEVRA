@@ -44,9 +44,11 @@ const dc = (s) => s.attributes.device_class;
 
 export function kindOf(device) {
   const product = productForDevice(device);
-  if (product) return product.kind;
   const ids = entityList(device.id);
   const has = (test) => !!pick(ids, test);
+  // A wall-switch relay is sold as a light, but Home Assistant gives it a switch.* (no light.*): control it as a relay.
+  if (product?.kind === 'light' && !has((id) => domainOf(id) === 'light') && has((id, s, e) => domainOf(id) === 'switch' && main(id, s, e))) return 'relay';
+  if (product) return product.kind;
   if (has((id) => domainOf(id) === 'light')) return 'light';
   if (has((id) => domainOf(id) === 'cover')) return 'cover';
   if (has((id) => domainOf(id) === 'climate')) return 'climate';

@@ -620,7 +620,7 @@ function wallWithDoor(axis, p, a, b, g1, g2, hgt) {
 
 // What a device is for: its marker colour (the website's category colours).
 function markerGroup(device, kind) {
-  if (kind === 'light') return 'light';
+  if (kind === 'light' || productForDevice(device)?.kind === 'light') return 'light';
   if (kind === 'leak') return 'water';
   const cat = productForDevice(device)?.category;
   const BY_CAT = { hub: 'hub', network: 'hub', sensors: 'sensor', security: 'security', heating: 'heat', climate: 'heat', energy: 'power', covers: 'cover', appliances: 'appliance', pets: 'appliance', garden: 'water' };

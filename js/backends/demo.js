@@ -55,7 +55,7 @@ function templatesFor(product) {
       { domain: 'sensor', suffix: 'energy_today', label: 'Bugünkü enerji', state: '0.050', attrs: { device_class: 'energy', unit_of_measurement: 'kWh', state_class: 'total_increasing' } },
     ];
     case 'light':
-      if (product.id === 'wall-switch') return [{ domain: 'light', suffix: '', label: '', state: 'off', attrs: { supported_color_modes: ['onoff'], color_mode: null } }];
+      if (product.id === 'wall-switch') return [{ domain: 'switch', suffix: '', label: '', state: 'off', attrs: {} }];
       return [{ domain: 'light', suffix: '', label: '', state: 'on', attrs: {
         supported_color_modes: ['color_temp', 'hs'], color_mode: 'color_temp', brightness: 200, color_temp_kelvin: 2700, hs_color: null,
         min_color_temp_kelvin: 2500, max_color_temp_kelvin: 6500, ...(product.id === 'led-strip' ? { effect: 'off', effect_list: EFFECTS } : {}),
