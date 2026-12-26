@@ -3490,3 +3490,15 @@ html.theme-swap *, html.theme-swap *::before, html.theme-swap *::after { transit
 .idle-on #app { visibility: hidden; }
 :root.idle-on[data-sky-motion] .sky * { animation-play-state: running !important; }
 :root:not([data-sky]).idle-on { background: var(--bg); }
+
+/* idle quick buttons (panel.js quickRow) and their picker in Settings */
+.idle-screen.has-quick { padding-bottom: 104px; }
+.idle-quick { position: fixed; left: 0; right: 0; bottom: 16px; display: flex; justify-content: center; gap: 8px; padding: 0 10px; }
+.idle-q { flex: 0 1 140px; min-width: 0; display: grid; justify-items: center; gap: 4px; padding: 12px 6px; border: 0; border-radius: 20px; font: inherit; font-size: 14px; font-weight: 600; line-height: 1.2;
+  color: var(--text); background: color-mix(in srgb, var(--bg) 55%, transparent); cursor: pointer; }
+.idle-q.on { color: #f5a623; }
+.idle-q.sending { opacity: .6; }
+.idle-q.done { outline: 2px solid var(--ok); }
+.quick-pick { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0 8px; }
+.quick-pick .chip { border: 0; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.quick-pick .chip:disabled { opacity: .45; cursor: default; }

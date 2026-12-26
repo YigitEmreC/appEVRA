@@ -17,7 +17,7 @@ import { accountsUrl, useAccountsServer, WEBSITE_ACCOUNTS, LOCAL_ACCOUNTS, membe
 import { presenceCard } from '../presence.js';
 import { adblockCard } from './adblock.js';
 import { canKeepAwake } from '../screen.js';
-import { PANEL_FEATURES, panelOn, setPanel } from '../panel.js';
+import { PANEL_FEATURES, panelOn, setPanel, quickPicker } from '../panel.js';
 import { batteryDevices } from '../device-health.js';
 import { deviceName, areaName } from '../store.js';
 import { themeCards } from './customize.js';
@@ -206,7 +206,9 @@ export function renderSettings(root, cleanup, { reconnect, query }) {
           const sw = toggle(title, (on) => setPanel(key, on));
           sw.set(panelOn(key));
           return settingRow(title, hint, sw);
-        })),
+        }),
+        settingRow('Bekleme ekranında hızlı işlemler', 'Bekleme ekranında bunlara dokununca ekran açılmaz, yalnızca o işlem yapılır. En çok 4 tane seçin.', null),
+        quickPicker()),
     ],
     home: () => [
       h('div', { class: 'shortcut-row' },

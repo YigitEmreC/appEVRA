@@ -1,6 +1,7 @@
 // Wall panel extras (Settings › Genel › Duvar paneli), each one switched on or off per device.
 // On a wall panel (Fully Kiosk's WebView) they're on unless switched off; elsewhere off unless on.
-//   idle   – after 2 minutes untouched: a big clock, the date and the weather, until touched.
+//   idle   – after 2 minutes untouched: a big clock, the date and the weather, until touched;
+//            its quick buttons (chosen in Settings, panel.quick) run without leaving it.
 //   night  – after sunset: the dark theme and a dimmer screen, until sunrise.
 //   alarm  – smoke, gas, CO or a leak: the whole screen turns red and the speaker beeps until "Sesi kapat".
 //   leave  – "Evden çıkıyorum": what's still on (lights, plugs, TV, AC) and open, off in one tap.
@@ -14,9 +15,10 @@ import { icon } from './icons.js';
 import { outsideNow } from './weather.js';
 import { inWebView } from './speech.js';
 import { productForDevice } from './catalog.js';
+import { SCENES, runScene } from './scenes.js';
 
 export const PANEL_FEATURES = [
-  ['idle', 'Bekleme ekranı', '2 dakika dokunulmayınca büyük saat, tarih ve hava durumu görünür; dokununca geri döner.'],
+  ['idle', 'Bekleme ekranı', '2 dakika dokunulmayınca büyük saat, tarih, hava durumu ve hızlı işlem düğmeleri görünür; başka yere dokununca geri döner.'],
   ['night', 'Gece görünümü', 'Güneş batınca ekran koyu ve kısık olur, doğunca eski hâline döner.'],
   ['alarm', 'Tam ekran alarm', 'Duman, gaz, karbonmonoksit ya da su kaçağında ekran kırmızı olur ve hoparlör öter.'],
   ['leave', '"Evden çıkıyorum" düğmesi', 'Açık kalan ışık, priz, TV ve klimayı gösterir; tek dokunuşla kapatır.'],
@@ -127,7 +129,8 @@ function drawIdle() {
     h('div', { class: 'idle-weather' },
       out ? h('span', null, icon(out.icon || 'cloud', 28), `Dışarı ${Math.round(out.temperature)}°${out.text ? ` · ${out.text}` : ''}`) : null,
       inside != null ? h('span', null, icon('thermometer', 28), `İçeri ${inside.toLocaleString('tr-TR', { maximumFractionDigits: 1 })}°`) : null),
-    nextTimerText() ? h('div', { class: 'idle-timer' }, icon('clock', 24), nextTimerText()) : null));
+    nextTimerText() ? h('div', { class: 'idle-timer' }, icon('clock', 24), nextTimerText()) : null), quickRow());
+  idleEl.classList.toggle('has-quick', !!idleEl.querySelector('.idle-quick'));
 }
 // A theme without a moving background gets this one on the idle screen.
 const IDLE_SKY = { sky: 'glow aurora stars mountains', vars: { '--m1': '#2dffb0', '--m2': '#7c5cff', '--m3': '#22d3ee', '--sky-op': '0.75' } };
@@ -151,7 +154,7 @@ function showIdle() {
   if (idleEl) return;
   idleSky(true);
   idleEl = h('div', { class: 'idle-screen', role: 'button', 'aria-label': 'Ekrana dönmek için dokunun' });
-  idleEl.addEventListener('pointerdown', (e) => { e.preventDefault(); hideIdle(); });
+  idleEl.addEventListener('pointerdown', (e) => { if (e.target.closest('.idle-quick')) return; e.preventDefault(); hideIdle(); });
   document.body.append(idleEl);
   drawIdle();
   idleTimer = setInterval(drawIdle, 20000);
@@ -334,20 +337,68 @@ function openShop() {
   load();
 }
 
+function roomLights() {
+  const by = new Map();
+  for (const d of userDevices()) for (const e of deviceEntities(d.id)) {
+    const area = e.area_id || d.area_id;
+    if (!area || e.entity_category || !isLight(d, e.entity_id)) continue;
+    if (!by.has(area)) by.set(area, []);
+    by.get(area).push(e.entity_id);
+  }
+  return [...store.areas.values()].filter((a) => by.has(a.area_id)).sort((a, b) => a.name.localeCompare(b.name, 'tr')).map((a) => ({ a, ids: by.get(a.area_id) }));
+}
+
+// ---- idle quick buttons: all lights off, a room's lights, a scene ----
+const QUICK_MAX = 4;
+const toggleLights = (ids) => store.call('homeassistant', ids.some((id) => store.get(id)?.state === 'on') ? 'turn_off' : 'turn_on', { entity_id: ids });
+export function quickChoices() {
+  const rooms = roomLights();
+  const all = rooms.flatMap((r) => r.ids);
+  return [
+    ...(all.length ? [{ id: 'alloff', icon: 'power', name: 'Tüm ışıkları kapat', run: () => store.call('homeassistant', 'turn_off', { entity_id: all }) }] : []),
+    ...rooms.map(({ a, ids }) => ({ id: `room:${a.area_id}`, icon: 'bulb', name: `${a.name} ışıkları`, ids, run: () => toggleLights(ids) })),
+    ...SCENES.map((s) => ({ id: `scene:${s.id}`, icon: s.icon || 'sparkle', name: s.name, run: () => runScene(s, 'all') })),
+  ];
+}
+/** The chosen ones (until something is chosen: the first four). */
+export function quickPicked() {
+  const all = quickChoices();
+  const want = loadSettings().panel?.quick;
+  return Array.isArray(want) ? want.map((id) => all.find((c) => c.id === id)).filter(Boolean) : all.slice(0, QUICK_MAX);
+}
+/** Settings: tap to add or take out (at most four). */
+export function quickPicker() {
+  const wrap = h('div', { class: 'quick-pick', role: 'group', 'aria-label': 'Bekleme ekranı hızlı işlemleri' });
+  const draw = () => {
+    const picked = quickPicked().map((q) => q.id);
+    const choices = quickChoices();
+    wrap.replaceChildren(...(choices.length ? choices.map((q) => {
+      const on = picked.includes(q.id);
+      return h('button', { class: `chip${on ? ' accent' : ''}`, type: 'button', 'aria-pressed': String(on), disabled: !on && picked.length >= QUICK_MAX,
+        onclick: () => { setPanel('quick', on ? picked.filter((x) => x !== q.id) : [...picked, q.id]); draw(); } }, icon(q.icon, 14), q.name);
+    }) : [h('span', { class: 'muted small' }, 'Ev bağlanınca odalar ve sahneler burada görünür.')]));
+  };
+  draw();
+  return wrap;
+}
+function quickRow() {
+  const picks = quickPicked();
+  if (!picks.length) return null;
+  return h('div', { class: 'idle-quick' }, picks.map((q) => {
+    const b = h('button', { class: `idle-q${q.ids?.some((id) => store.get(id)?.state === 'on') ? ' on' : ''}`, type: 'button' }, icon(q.icon, 26), h('span', null, q.name));
+    b.addEventListener('click', async () => {
+      b.classList.add('sending');
+      try { await q.run(); b.classList.add('done'); } catch { /* toast shown */ }
+      setTimeout(drawIdle, 900);
+    });
+    return b;
+  }));
+}
+
 /** Panel Home: one big button per room that switches its lights, and the way to every device in detail. */
 export function panelRooms(cleanup) {
   const grid = h('div', { class: 'panel-rooms' });
   let stop = () => {};
-  const roomLights = () => {
-    const by = new Map();
-    for (const d of userDevices()) for (const e of deviceEntities(d.id)) {
-      const area = e.area_id || d.area_id;
-      if (!area || e.entity_category || !isLight(d, e.entity_id)) continue;
-      if (!by.has(area)) by.set(area, []);
-      by.get(area).push(e.entity_id);
-    }
-    return [...store.areas.values()].filter((a) => by.has(a.area_id)).sort((a, b) => a.name.localeCompare(b.name, 'tr')).map((a) => ({ a, ids: by.get(a.area_id) }));
-  };
   const all = h('a', { class: 'room-btn all', href: '#/devices' }, icon('devices', 26), h('span', null, h('strong', null, 'Tüm cihazlar'), h('small', null, 'Ayrıntılar, odalar, ayarlar')));
   // Built when rooms or devices change; a light switching only repaints its room's button.
   const build = () => {

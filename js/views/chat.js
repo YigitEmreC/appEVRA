@@ -21,6 +21,8 @@ import { h, loadSettings, saveSettings, toast, isDev } from '../util.js';
 import { icon } from '../icons.js';
 import { PRODUCTS, PAIRING_LABEL } from '../catalog.js';
 import { SCENES, CATEGORIES } from '../scenes.js';
+import { loadRemotes, remoteName } from '../remote-list.js';
+import { keyInfo } from '../ir.js';
 import { runProposal, openInEditor } from '../assistant-actions.js';
 import { canSpeak, speak, stopSpeaking, speakingId, guessLang, canListen, listen } from '../speech.js';
 import { member, accountToken, canUseAssistant, onAccount, refreshMember, plansUrl } from '../account.js';
@@ -116,6 +118,9 @@ export async function homeContext() {
   return {
     mode: store.backend.mode === 'live' ? 'live' : 'demo',
     ...appInfo(),
+    // Remotes added in Kumandalar (built-in ones are button.* entities already); names only, codes stay here.
+    remotes: (await loadRemotes().catch(() => [])).filter((r) => r.kind === 'codes' && r.buttons?.length)
+      .map((r) => ({ id: r.id, name: remoteName(r), type: r.type, keys: r.buttons.map((b) => ({ k: b.k, label: b.l || keyInfo(b.k)?.label || b.k })) })),
     snapshot: {
       automations: await automationConfigs(),
       states: [...store.states.values()].filter((s) => shared(s.entity_id)).map(sharedState),

@@ -8,6 +8,8 @@ import { store, ensurePower, deviceName } from './store.js';
 import { sleep, setPrefs } from './util.js';
 import { SCENES, runScene, saveScene, describeScene } from './scenes.js';
 import { evraNotifyConfig } from './notify-links.js';
+import { remotes, loadRemotes, remoteName } from './remote-list.js';
+import { irModules, sendCode, buttonCode, keyInfo } from './ir.js';
 
 const TEMPLATE_KEY = 'evra.template';
 
@@ -107,6 +109,20 @@ export async function runProposal(p) {
           if (i < a.times - 1) await sleep(400);
         }
         return { ok: true, detail: `${nameOf(a.entity_id)} basıldı${a.times > 1 ? ` (${a.times} kez)` : ''}` };
+      }
+      case 'remote_key': {
+        await loadRemotes().catch(() => {});
+        const r = remotes().find((x) => x.id === a.remote);
+        const k = r?.buttons?.find((x) => x.k === a.key);
+        if (!k) return { ok: false, detail: 'Bu kumanda tuşu artık yok.' };
+        const m = (await irModules()).find((x) => x.id === r.module);
+        if (!m) return { ok: false, detail: `${remoteName(r)} için IR modülü bulunamadı; Kumandalar'dan modülü seçin.` };
+        const n = a.times || 1;
+        for (let i = 0; i < n; i++) {
+          if (i) await sleep(400);
+          await sendCode(m, buttonCode(k));
+        }
+        return { ok: true, detail: `${remoteName(r)}: ${k.l || keyInfo(k.k)?.label || k.k} basıldı${n > 1 ? ` (${n} kez)` : ''}` };
       }
       case 'scene': {
         const scene = SCENES.find((s) => s.id === a.scene);
