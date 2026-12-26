@@ -107,6 +107,12 @@ export async function syncRemoteEntities() {
   return changed;
 }
 
+/** The power switches made for the saved remotes: [{ entity, name }]. */
+export function remotePowerSwitches() {
+  const made = cachedData(KEY) || {};
+  return remotes().map((r) => ({ entity: made[r.id]?.power?.entity, name: remoteName(r) })).filter((x) => x.entity);
+}
+
 /** For EvrAI: what each made entity is. */
 export function remoteEntityHints() {
   const out = {};

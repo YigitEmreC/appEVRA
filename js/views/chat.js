@@ -23,6 +23,7 @@ import { PRODUCTS, PAIRING_LABEL } from '../catalog.js';
 import { SCENES, CATEGORIES } from '../scenes.js';
 import { loadRemotes, remoteName } from '../remote-list.js';
 import { remoteEntityHints } from '../remote-entities.js';
+import { people } from '../presence.js';
 import { keyInfo } from '../ir.js';
 import { runProposal, openInEditor } from '../assistant-actions.js';
 import { canSpeak, speak, stopSpeaking, speakingId, guessLang, canListen, listen } from '../speech.js';
@@ -83,6 +84,8 @@ function appInfo() {
   return {
     hints: hints(),
     power,
+    // Only whether a phone tells the home who is in (for 'someone home' in automations); never who.
+    presence_ready: people().some((p) => p.phones > 0),
     catalog: PRODUCTS.filter((p) => p.pairing !== 'none').map((p) => ({ id: p.id, name: p.name, model: p.model, pairing: p.pairing, how: PAIRING_LABEL[p.pairing] })),
     // With what each scene sets, so EvrAI can change a scene (it may not change lock, camera or siren).
     scenes: SCENES.map((s) => ({ id: s.id, name: s.name, text: s.text, settings: Object.fromEntries(CATEGORIES.filter((c) => s[c.key] != null).map((c) => [c.key, s[c.key]])) })),

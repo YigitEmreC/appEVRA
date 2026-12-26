@@ -12,10 +12,11 @@
 import { store, userDevices, deviceEntities, deviceName, areaName } from './store.js';
 import { h, toast, loadSettings, setPrefs, clockText, zoneOpt, setHomeZone } from './util.js';
 import { icon } from './icons.js';
-import { outsideNow } from './weather.js';
+import { outsideNow, onWeather } from './weather.js';
 import { inWebView } from './speech.js';
 import { productForDevice } from './catalog.js';
 import { SCENES, runScene } from './scenes.js';
+import { remotePowerSwitches } from './remote-entities.js';
 
 export const PANEL_FEATURES = [
   ['idle', 'Bekleme ekranı', '2 dakika dokunulmayınca büyük saat, tarih, hava durumu ve hızlı işlem düğmeleri görünür; başka yere dokununca geri döner.'],
@@ -123,13 +124,24 @@ function drawIdle() {
   const now = new Date();
   const out = outsideNow();
   const inside = insideTemp();
-  idleEl.replaceChildren(h('div', { class: 'idle-box', style: { transform: `translate(${Math.round(Math.random() * 40 - 20)}px, ${Math.round(Math.random() * 40 - 20)}px)` } },
-    h('div', { class: 'idle-clock' }, clockText(now)),
-    h('div', { class: 'idle-date' }, now.toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long', ...zoneOpt() })),
-    h('div', { class: 'idle-weather' },
-      out ? h('span', null, icon(out.icon || 'cloud', 28), `Dışarı ${Math.round(out.temperature)}°${out.text ? ` · ${out.text}` : ''}`) : null,
-      inside != null ? h('span', null, icon('thermometer', 28), `İçeri ${inside.toLocaleString('tr-TR', { maximumFractionDigits: 1 })}°`) : null),
-    nextTimerText() ? h('div', { class: 'idle-timer' }, icon('clock', 24), nextTimerText()) : null), quickRow());
+  const [hh, mm] = clockText(now).split(':');
+  const part = (o) => now.toLocaleDateString('tr-TR', { ...o, ...zoneOpt() });
+  const timer = [...timers].sort((x, y) => x.end - y.end)[0];
+  const glass = (cls, ...kids) => h('div', { class: `idle-w ${cls}` }, ...kids);
+  // The whole stage drifts a little each time, so nothing burns into the screen.
+  const drift = `translate(${Math.round(Math.random() * 30 - 15)}px, ${Math.round(Math.random() * 30 - 15)}px)`;
+  idleEl.replaceChildren(h('div', { class: 'idle-stage', style: { transform: drift } },
+    h('div', { class: 'idle-big', role: 'timer', 'aria-label': clockText(now) }, h('span', null, hh), h('i', null, ':'), h('span', null, mm)),
+    h('div', { class: 'idle-widgets' },
+      glass('idle-day', h('small', null, part({ weekday: 'long' })), h('strong', null, part({ day: 'numeric' })), h('span', null, part({ month: 'long' }))),
+      out ? glass('idle-wx',
+        h('div', { class: 'idle-wx-top' }, icon(out.icon || 'cloud', 28), h('strong', null, `${Math.round(out.temperature)}°`)),
+        h('span', null, out.text || 'Dışarı'),
+        inside != null ? h('small', null, icon('home', 14), `İçeri ${inside.toLocaleString('tr-TR', { maximumFractionDigits: 1 })}°`) : null)
+        : inside != null ? glass('idle-wx',
+          h('div', { class: 'idle-wx-top' }, icon('home', 28), h('strong', null, `${Math.round(inside)}°`)), h('span', null, 'İçeride')) : null,
+      timer ? glass('idle-tm', icon('clock', 26), h('strong', null, timeLeft(timer)), h('small', null, timer.label)) : null)),
+    quickRow());
   idleEl.classList.toggle('has-quick', !!idleEl.querySelector('.idle-quick'));
 }
 // A theme without a moving background gets this one on the idle screen.
@@ -395,52 +407,130 @@ function quickRow() {
   }));
 }
 
-/** Panel Home: one big button per room that switches its lights, and the way to every device in detail. */
-export function panelRooms(cleanup) {
-  const grid = h('div', { class: 'panel-rooms' });
-  let stop = () => {};
-  const all = h('a', { class: 'room-btn all', href: '#/devices' }, icon('devices', 26), h('span', null, h('strong', null, 'Tüm cihazlar'), h('small', null, 'Ayrıntılar, odalar, ayarlar')));
-  // Built when rooms or devices change; a light switching only repaints its room's button.
-  const build = () => {
-    stop();
-    const rooms = roomLights().map(({ a, ids }) => {
-      const sub = h('small');
-      const btn = h('button', { class: 'room-btn', type: 'button' }, icon('bulb', 26), h('span', null, h('strong', null, a.name), sub));
-      let on = 0;
-      const paint = () => {
-        on = ids.filter((id) => store.get(id)?.state === 'on').length;
-        btn.classList.toggle('on', on > 0);
-        btn.setAttribute('aria-pressed', String(on > 0));
-        sub.textContent = on ? `${on} ışık açık` : 'Işıklar kapalı';
-      };
-      btn.addEventListener('click', () => store.call('homeassistant', on ? 'turn_off' : 'turn_on', { entity_id: ids }).catch(() => { /* toast shown */ }));
-      return { btn, paint, ids };
-    });
-    grid.replaceChildren(...rooms.map((r) => r.btn), all);
-    const offs = rooms.map((r) => store.watch(r.ids, r.paint));
-    stop = () => offs.forEach((off) => off());
+// ---- panel Home: a grid of square tiles (clock, climate, weather, rooms, remotes, scenes, panel tools) ----
+const SVG = 'http://www.w3.org/2000/svg';
+const svg = (tag, attrs) => { const el = document.createElementNS(SVG, tag); for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v); return el; };
+function analogClock() {
+  const face = svg('svg', { viewBox: '0 0 100 100', class: 'pt-clock-face', 'aria-hidden': 'true' });
+  for (let i = 0; i < 12; i++) {
+    const a = (i * Math.PI) / 6, big = i % 3 === 0;
+    face.append(svg('line', { x1: 50 + Math.sin(a) * (big ? 37 : 40), y1: 50 - Math.cos(a) * (big ? 37 : 40), x2: 50 + Math.sin(a) * 44, y2: 50 - Math.cos(a) * 44, class: big ? 'tick big' : 'tick' }));
+  }
+  const hour = svg('line', { x1: 50, y1: 50, x2: 50, y2: 27, class: 'hand hour' });
+  const min = svg('line', { x1: 50, y1: 50, x2: 50, y2: 15, class: 'hand min' });
+  face.append(hour, min, svg('circle', { cx: 50, cy: 50, r: 3.2, class: 'hub' }));
+  const date = h('small');
+  const paint = () => {
+    const [hh, mm] = clockText().split(':').map(Number);
+    min.setAttribute('transform', `rotate(${mm * 6} 50 50)`);
+    hour.setAttribute('transform', `rotate(${(hh % 12) * 30 + mm / 2} 50 50)`);
+    date.textContent = new Date().toLocaleDateString('tr-TR', { weekday: 'short', day: 'numeric', month: 'short', ...zoneOpt() });
   };
-  cleanup.push(store.onRegistry(build));
-  cleanup.push(() => stop());
-  return h('section', { class: 'panel-rooms-wrap' }, h('h2', { class: 'section-title' }, 'Odalar'), grid);
+  paint();
+  return { el: h('div', { class: 'pt pt-clock', role: 'img', 'aria-label': 'Saat' }, face, date), paint };
 }
 
-/** The panel buttons on Home: "Evden çıkıyorum", the timer and the shopping list (those switched on). */
-export function panelRow(cleanup) {
-  const shop = panelOn('shop') && shopEntity() && typeof store.backend?.todoItems === 'function';
-  const timerSub = h('small');
-  const btn = (ic, title, sub, onclick) => h('button', { class: 'panel-btn', type: 'button', onclick }, icon(ic, 22), h('span', null, h('strong', null, title), sub));
-  const btns = [
-    panelOn('leave') ? btn('door', 'Evden çıkıyorum', h('small', null, 'Açık kalanları kapat'), openLeave) : null,
-    panelOn('timer') ? btn('clock', 'Sayaç', timerSub, openTimers) : null,
-    shop ? btn('check', 'Alışveriş listesi', h('small', null, `${store.get(shopEntity())?.state ?? 0} ürün`), openShop) : null,
-  ].filter(Boolean);
-  if (!btns.length) return null;
-  const drawTimer = () => { timerSub.textContent = nextTimerText() || 'Süre kur'; };
-  drawTimer();
-  timerSubs.add(drawTimer);
-  cleanup.push(() => timerSubs.delete(drawTimer));
-  return h('div', { class: 'panel-row' }, btns);
+/** The first thermostat (or radiator valve) of the home, else the rooms' average temperature. */
+function climateTile() {
+  const id = userDevices().flatMap((d) => deviceEntities(d.id)).map((e) => e.entity_id).find((e) => e.startsWith('climate.') && store.get(e)?.state !== 'unavailable');
+  const big = h('strong', { class: 'pt-big' });
+  const sub = h('small');
+  const target = h('span', { class: 'pt-target' });
+  const step = (d) => h('button', { class: 'pt-step', type: 'button', 'aria-label': d > 0 ? 'Hedefi artır' : 'Hedefi azalt', onclick: (e) => {
+    e.stopPropagation();
+    const t = Number(store.get(id)?.attributes?.temperature);
+    if (Number.isFinite(t)) store.call('climate', 'set_temperature', id, { temperature: Math.round((t + d) * 2) / 2 }).catch(() => {});
+  } }, icon(d > 0 ? 'up' : 'down', 22));
+  const el = h('div', { class: 'pt pt-wide pt-climate' },
+    h('div', { class: 'pt-row pt-head' }, h('span', { class: 'pt-text' }, h('b', null, 'İç sıcaklık'), sub), id ? h('span', { class: 'pt-steps' }, step(-0.5), step(0.5)) : null),
+    h('div', { class: 'pt-row' }, big, target));
+  const paint = () => {
+    const a = id && store.get(id)?.attributes;
+    const now = Number.isFinite(Number(a?.current_temperature)) ? Number(a.current_temperature) : insideTemp();
+    big.textContent = now == null ? '–' : `${Math.round(now)}°`;
+    sub.textContent = id ? `${deviceName(store.devices.get(store.entities.get(id)?.device_id)) || 'Termostat'}` : 'Odaların ortalaması';
+    target.textContent = a?.temperature != null ? `Hedef ${a.temperature}°` : '';
+  };
+  return { el, paint, ids: id ? [id] : [] };
+}
+
+function weatherTile() {
+  const el = h('div', { class: 'pt pt-weather' });
+  const paint = () => {
+    const w = outsideNow();
+    el.replaceChildren(h('span', { class: 'pt-ico' }, icon(w?.icon || 'cloud', 20)), h('strong', { class: 'pt-mid' }, w ? `${Math.round(w.temperature)}°` : '–'), h('span', { class: 'pt-text' }, h('b', null, 'Dışarı'), h('small', null, w?.text || '')));
+  };
+  return { el, paint };
+}
+
+/** A tile that switches something; on = tinted. */
+function toggleTile({ ic, title, ids, isOn, run, subOn, subOff, warm = false }) {
+  const sub = h('small');
+  const el = h('button', { class: `pt pt-tap${warm ? ' warm' : ''}`, type: 'button' }, h('span', { class: 'pt-ico' }, icon(ic, 20)), h('span', { class: 'pt-text' }, h('b', null, title), sub));
+  let on = false;
+  const paint = () => {
+    on = isOn();
+    el.classList.toggle('on', on);
+    el.setAttribute('aria-pressed', String(on));
+    sub.textContent = on ? subOn() : subOff;
+  };
+  el.addEventListener('click', () => run(on).catch(() => { /* toast shown */ }));
+  return { el, paint, ids };
+}
+
+/** A tile that does something once (a scene, a panel tool, a link). */
+function actionTile(ic, title, subText, onclick, href) {
+  const sub = h('small', null, subText);
+  const kids = [h('span', { class: 'pt-ico' }, icon(ic, 20)), h('span', { class: 'pt-text' }, h('b', null, title), sub)];
+  const el = href ? h('a', { class: 'pt pt-tap', href }, kids) : h('button', { class: 'pt pt-tap', type: 'button' }, kids);
+  if (onclick) el.addEventListener('click', async () => {
+    el.classList.add('busy');
+    try { await onclick(); el.classList.add('done'); setTimeout(() => el.classList.remove('done'), 900); } catch { /* toast shown */ }
+    el.classList.remove('busy');
+  });
+  return { el, sub };
+}
+
+/** Panel Home: everything that matters as big square tiles; details stay in Cihazlar. */
+export function panelTiles(cleanup) {
+  const grid = h('div', { class: 'panel-tiles' });
+  let stop = () => {};
+  const clock = analogClock();
+  const weather = weatherTile();
+  const tick = setInterval(() => { clock.paint(); weather.paint(); }, 20000);
+  cleanup.push(() => clearInterval(tick), onWeather(() => weather.paint()));
+  const build = () => {
+    stop();
+    const climate = climateTile();
+    const live = [climate];
+    for (const { a, ids } of roomLights()) {
+      live.push(toggleTile({ ic: 'bulb', warm: true, title: a.name, ids, isOn: () => ids.some((id) => store.get(id)?.state === 'on'),
+        run: (on) => store.call('homeassistant', on ? 'turn_off' : 'turn_on', { entity_id: ids }),
+        subOn: () => `${ids.filter((id) => store.get(id)?.state === 'on').length} ışık açık`, subOff: 'Kapalı' }));
+    }
+    for (const { entity, name } of remotePowerSwitches()) {
+      if (!store.get(entity)) continue;
+      live.push(toggleTile({ ic: 'tv', title: name, ids: [entity], isOn: () => store.get(entity)?.state === 'on',
+        run: (on) => store.call('switch', on ? 'turn_off' : 'turn_on', entity), subOn: () => 'Açık', subOff: 'Kapalı' }));
+    }
+    const scenes = quickPicked().filter((q) => q.id.startsWith('scene:')).map((q) => actionTile(q.icon, q.name, 'Sahne', q.run));
+    const shop = panelOn('shop') && shopEntity() && typeof store.backend?.todoItems === 'function';
+    const timer = panelOn('timer') ? actionTile('clock', 'Sayaç', nextTimerText() || 'Süre kur', openTimers) : null;
+    const tools = [
+      panelOn('leave') ? actionTile('door', 'Evden çıkıyorum', 'Açık kalanlar', openLeave) : null,
+      timer,
+      shop ? actionTile('check', 'Alışveriş', `${store.get(shopEntity())?.state ?? 0} ürün`, openShop) : null,
+      actionTile('devices', 'Tüm cihazlar', 'Ayrıntılar', null, '#/devices'),
+    ].filter(Boolean);
+    grid.replaceChildren(climate.el, clock.el, weather.el, ...live.slice(1).map((t) => t.el), ...scenes.map((t) => t.el), ...tools.map((t) => t.el));
+    weather.paint();
+    const drawTimer = () => { if (timer) timer.sub.textContent = nextTimerText() || 'Süre kur'; };
+    timerSubs.add(drawTimer);
+    const offs = live.map((t) => (t.ids.length ? store.watch(t.ids, t.paint) : (t.paint(), () => {})));
+    stop = () => { offs.forEach((off) => off()); timerSubs.delete(drawTimer); };
+  };
+  cleanup.push(store.onRegistry(build), () => stop());
+  return grid;
 }
 
 let started = false;
