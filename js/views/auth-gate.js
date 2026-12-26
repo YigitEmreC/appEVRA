@@ -56,7 +56,7 @@ export function renderAuthGate(cleanup) {
   return h('div', { class: 'gate' },
     h('div', { class: 'gate-card' },
       h('div', { class: 'gate-brand' },
-        h('span', { class: 'gate-logo', 'aria-hidden': 'true' }, icon('evra', 34)),
+        h('img', { class: 'gate-logo', src: 'icons/icon.svg', width: 68, height: 68, alt: '' }),
         h('h1', null, 'Evra\'ya hoş geldiniz'),
         h('p', { class: 'muted' }, 'Evinizi görmek ve yönetmek için giriş yapın.')),
       tabs, body, elsewhere, legal));

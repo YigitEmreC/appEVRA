@@ -234,9 +234,9 @@ p { margin: 0; }
   }
   .nav-brand {
     display: grid; place-items: center; width: 44px; height: 44px; margin: 0 auto 18px;
-    border-radius: 14px; color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    border-radius: 14px; overflow: hidden;
   }
+  .nav-brand img { display: block; width: 100%; height: 100%; }
   .top { padding: 22px 28px 14px 124px; }
   .view { padding: 6px 28px 36px 124px; max-width: none; }
   .view > * { width: 100%; max-width: 1180px; }
@@ -1609,8 +1609,8 @@ button, a, .nav-item, .room-chip { touch-action: manipulation; }
 }
 .gate-brand { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
 .gate-logo {
-  width: 68px; height: 68px; border-radius: 22px; display: grid; place-items: center; margin-bottom: 6px;
-  color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent);
+  width: 68px; height: 68px; border-radius: 20px; display: block; margin-bottom: 6px;
+  box-shadow: 0 10px 28px -8px rgb(61 91 169 / 0.7);
   animation: logo-pop 0.7s var(--spring) 0.12s backwards;
 }
 @keyframes logo-pop { from { opacity: 0; transform: scale(0.6) rotate(-12deg); } }

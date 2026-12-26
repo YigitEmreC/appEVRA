@@ -176,7 +176,7 @@ const topLeft = h('div', { class: 'top-left' });
 const topRight = h('div', { class: 'top-right' });
 const main = h('main', { id: 'view', tabindex: '-1' });
 const nav = h('nav', { class: 'nav', 'aria-label': 'Ana menü' });
-const brand = h('a', { class: 'nav-brand', href: '#/home', 'aria-label': 'Evra ana sayfa', title: 'Evra' }, icon('evra', 22));
+const brand = h('a', { class: 'nav-brand', href: '#/home', 'aria-label': 'Evra ana sayfa', title: 'Evra' }, h('img', { src: 'icons/icon.svg', width: 44, height: 44, alt: '' }));
 
 // Members whose account doesn't include the assistant (it comes with Premium) see its
 // tab with a lock; tapping it opens the plans on the website instead. The assistant

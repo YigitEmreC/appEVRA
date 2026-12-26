@@ -1,67 +1,50 @@
-"""Draws the Evra app's PNG icons (the same design as icons/icon.svg).
+"""Draws the Evra app's PNG icons (the same design as icons/icon.svg and the website's logo.svg):
+a blue rounded square with a white house outline and a dot in it.
 
 Run from the app folder:  python tools/make_icons.py
+(also writes the website's apple-touch-icon when ../webEVRA is next to this folder)
 """
-import math
 from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-NAVY = (21, 27, 46, 255)           # #151B2E
-SKY = (154, 175, 221, 255)         # Kawaii Sky Blue #9AAFDD
-SKY_GLOW = (154, 175, 221, 36)
-SPLASH = (158, 213, 253, 255)      # Splashy Blue #9ED5FD
-OUT = Path(__file__).resolve().parent.parent / "icons"
+BLUE = (61, 91, 169, 255)          # #3d5ba9
+WHITE = (255, 255, 255, 255)
+ROOT = Path(__file__).resolve().parent.parent
+OUT = ROOT / "icons"
+SITE = ROOT.parent / "webEVRA" / "public" / "assets" / "img"
 
 
-def draw(size: int, maskable: bool = False) -> Image.Image:
+def draw(size: int, maskable: bool = False, square: bool = False) -> Image.Image:
     scale = 4  # draw large, then shrink for smooth edges
     s = size * scale
     img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    if maskable:
-        d.rectangle([0, 0, s, s], fill=NAVY)
-        k = 0.74  # keep the mark inside the safe zone
+    if maskable or square:
+        d.rectangle([0, 0, s, s], fill=BLUE)
     else:
-        d.rounded_rectangle([0, 0, s - 1, s - 1], radius=int(s * 0.22), fill=NAVY)
-        k = 1.0
-
-    u = s / 512 * k            # one design unit
-    off = (s - 512 * u) / 2
-
-    def p(x, y):
-        return (off + x * u, off + y * u)
-
-    def dot(x, y, r, fill, draw_on=None):
-        cx, cy = p(x, y)
-        (draw_on or d).ellipse([cx - r * u, cy - r * u, cx + r * u, cy + r * u], fill=fill)
-
-    # The soft glow goes on its own layer so it blends instead of replacing pixels.
-    glow = Image.new("RGBA", (s, s), (0, 0, 0, 0))
-    dot(256, 256, 168, SKY_GLOW, ImageDraw.Draw(glow))
-    img = Image.alpha_composite(img, glow)
-    d = ImageDraw.Draw(img)
-
-    # The "e": a bar, then an arc from its right end round to the bottom right.
-    w = 44
-    x0, y0 = p(150, 262)
-    x1, _ = p(362, 262)
-    d.line([x0, y0, x1, y0], fill=SKY, width=int(w * u))
-    cx, cy = p(256, 262)
-    r = 106 * u
-    half = w * u / 2
-    d.arc([cx - r - half, cy - r - half, cx + r + half, cy + r + half], start=44, end=360, fill=SKY, width=int(w * u))
-    end = (256 + 106 * math.cos(math.radians(44)), 262 + 106 * math.sin(math.radians(44)))
-    for x, y in [(150, 262), (362, 262), end]:
-        dot(x, y, w / 2, SKY)
-
-    dot(352, 160, 22, SPLASH)
+        d.rounded_rectangle([0, 0, s - 1, s - 1], radius=int(s * 9 / 32), fill=BLUE)
+    k = 0.8 if maskable else 1.0   # maskable: keep the house inside the safe zone
+    u = s / 32 * k                 # one design unit (the logo is drawn on 32 x 32)
+    off = (s - 32 * u) / 2
+    p = lambda x, y: (off + x * u, off + y * u)
+    w = 2.2 * u
+    pts = [p(8, 15.5), p(16, 9), p(24, 15.5), p(24, 24), p(8, 24), p(8, 15.5)]
+    d.line(pts, fill=WHITE, width=round(w), joint="curve")
+    for x, y in pts[:-1]:          # round corners, like stroke-linejoin="round"
+        d.ellipse([x - w / 2, y - w / 2, x + w / 2, y + w / 2], fill=WHITE)
+    cx, cy = p(16, 18.6)
+    r = 2.3 * u
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=WHITE)
     return img.resize((size, size), Image.LANCZOS)
 
 
 if __name__ == "__main__":
     OUT.mkdir(exist_ok=True)
-    for size in (180, 192, 512):
+    draw(180, square=True).save(OUT / "icon-180.png")  # iOS rounds it itself and dislikes transparency
+    for size in (192, 512):
         draw(size).save(OUT / f"icon-{size}.png")
     draw(512, maskable=True).save(OUT / "icon-maskable-512.png")
+    if SITE.is_dir():
+        draw(180, square=True).save(SITE / "apple-touch-icon.png")
     print("icons written to", OUT)
