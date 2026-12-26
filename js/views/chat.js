@@ -100,7 +100,7 @@ async function automationConfigs() {
 // What the assistant may see of the home. Locks, cameras, alarms, people and phone
 // locations never leave the app; of each state only the details below are sent.
 const SHARED_DOMAINS = new Set(['light', 'switch', 'sensor', 'binary_sensor', 'fan', 'climate', 'cover', 'valve', 'siren',
-  'media_player', 'automation', 'update', 'input_boolean', 'weather', 'sun', 'button', 'event', 'vacuum']);
+  'media_player', 'automation', 'update', 'input_boolean', 'weather', 'sun', 'button', 'event', 'vacuum', 'remote']);
 const SHARED_ATTRS = ['friendly_name', 'id', 'device_class', 'unit_of_measurement', 'battery_level', 'brightness', 'color_mode',
   'color_temp_kelvin', 'hs_color', 'effect', 'effect_list', 'temperature', 'current_temperature', 'hvac_action', 'humidity',
   'current_position', 'last_triggered', 'next_rising', 'next_setting', 'wind_speed', 'pressure', 'installed_version',

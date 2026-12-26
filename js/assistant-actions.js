@@ -9,7 +9,7 @@ import { sleep, setPrefs } from './util.js';
 import { SCENES, runScene, saveScene, describeScene } from './scenes.js';
 import { evraNotifyConfig } from './notify-links.js';
 import { remotes, loadRemotes, remoteName } from './remote-list.js';
-import { irModules, sendCode, buttonCode, keyInfo } from './ir.js';
+import { irModules, sendCode, buttonCode, keyInfo, keyAction } from './ir.js';
 
 const TEMPLATE_KEY = 'evra.template';
 
@@ -93,6 +93,24 @@ function tidyConditions(cfg) {
   return out;
 }
 
+// EvrAI writes a saved remote's key as {action: "evra.remote_key", data: {remote, key}};
+// here it becomes the real remote.send_command (the codes never leave the app). Throws when it can't.
+async function expandRemoteKeys(cfg) {
+  if (!JSON.stringify(cfg || {}).includes('"evra.remote_key"')) return cfg;
+  await loadRemotes().catch(() => {});
+  const swap = (n) => {
+    if (Array.isArray(n)) return n.map(swap);
+    if (!n || typeof n !== 'object') return n;
+    if (n.action !== 'evra.remote_key') return Object.fromEntries(Object.entries(n).map(([k, v]) => [k, swap(v)]));
+    const r = remotes().find((x) => x.id === n.data?.remote);
+    const act = r && keyAction(r, n.data?.key);
+    if (!r) throw new Error('Otomasyondaki kumanda artık yok.');
+    if (!act) throw new Error(`${remoteName(r)} kumandasının bu tuşu otomasyonda kullanılamıyor (IR modülü seçili değil ya da ESPHome modülü).`);
+    return { ...act, ...(n.continue_on_error ? { continue_on_error: true } : {}) };
+  };
+  return swap(cfg);
+}
+
 // Runs one approved proposal. Returns { ok, detail } in plain words.
 export async function runProposal(p) {
   const a = p.action || {};
@@ -146,8 +164,9 @@ export async function runProposal(p) {
       }
       case 'automation_save': {
         const id = a.automation_id || String(Date.now());
+        const cfg = await expandRemoteKeys(a.config);
         // "Tell the phones" goes through Evra's notifications, not the Home Assistant app.
-        await b.saveAutomation(id, tidyConditions(evraNotifyConfig(a.config) || a.config));
+        await b.saveAutomation(id, tidyConditions(evraNotifyConfig(cfg) || cfg));
         const saved = await b.fetchAutomationConfig(id);
         const ok = saved && saved.alias === a.config.alias;
         return { ok: !!ok, detail: ok ? `'${a.config.alias}' otomasyonu kaydedildi ve açık` : 'Kaydedildi ama geri okunamadı' };
@@ -215,9 +234,10 @@ export async function runProposal(p) {
 }
 
 // "Review in editor": opens the automation editor filled in with the proposal.
-export function openInEditor(p) {
+export async function openInEditor(p) {
   const a = p.action || {};
-  try { sessionStorage.setItem(TEMPLATE_KEY, JSON.stringify(a.config)); } catch { /* storage blocked */ }
+  const cfg = await expandRemoteKeys(a.config).catch(() => a.config);
+  try { sessionStorage.setItem(TEMPLATE_KEY, JSON.stringify(cfg)); } catch { /* storage blocked */ }
   location.hash = a.automation_id ? `#/automations/edit/${encodeURIComponent(a.automation_id)}?template=assistant` : '#/automations/new?template=assistant';
 }
 
