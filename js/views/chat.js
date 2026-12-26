@@ -22,6 +22,7 @@ import { icon } from '../icons.js';
 import { PRODUCTS, PAIRING_LABEL } from '../catalog.js';
 import { SCENES, CATEGORIES } from '../scenes.js';
 import { loadRemotes, remoteName } from '../remote-list.js';
+import { remoteEntityHints } from '../remote-entities.js';
 import { keyInfo } from '../ir.js';
 import { runProposal, openInEditor } from '../assistant-actions.js';
 import { canSpeak, speak, stopSpeaking, speakingId, guessLang, canListen, listen } from '../speech.js';
@@ -68,7 +69,7 @@ function saveChat(c) {
 
 // What the assistant should know about this home's own setup.
 function hints() {
-  const out = {};
+  const out = remoteEntityHints();
   if (HOME.tv?.tracker) out[HOME.tv.tracker] = 'Whether the TV is on. The TV is worked by infrared and can\'t report back, so the app keeps track of it; this can be wrong after someone used the physical remote.';
   if (HOME.heater?.tracker) out[HOME.heater.tracker] = 'Whether the electric heater is on. Tracked by the app like the TV, so it can be wrong after using the heater\'s own remote.';
   return out;

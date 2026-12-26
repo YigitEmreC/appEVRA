@@ -10,6 +10,7 @@ import { createLiveBackend } from './backends/live.js';
 import { startWeather } from './weather.js';
 import { loadScenes } from './scenes.js';
 import { loadRemotes } from './remote-list.js';
+import { initRemoteEntities } from './remote-entities.js';
 import { renderHome } from './views/home.js';
 import { renderRemotes } from './views/remotes.js';
 import { renderEnergy } from './views/energy.js';
@@ -404,6 +405,8 @@ startCameraHousekeeping();
 initKeepAwake();
 // Wall panel extras: idle clock, night look, full-screen alarm, timers (js/panel.js).
 initPanel();
+// Saved remotes as Home Assistant switches and buttons, for automations and EvrAI (js/remote-entities.js).
+initRemoteEntities();
 // Once per visit, after connecting: make sure this device's notifications still reach it.
 let pushChecked = false;
 store.onStatus((s) => {
