@@ -604,7 +604,8 @@ Hata: ${p.result || 'bilinmiyor'}`); } catch { /* storage blocked */ }
   // as it's spoken; changes EvrAI prepares come as cards, and the simple ones run at once.
   let live = null;
   let liveSeq = 0;
-  const AUTO_RUN = new Set(['control', 'press', 'scene']);
+  // The Worker tells Gemini these run at once (webEVRA functions/api/assistant-live.js); keep both lists the same.
+  const AUTO_RUN = new Set(['control', 'press', 'remote_key', 'scene']);
   const LIVE_WORDS = {
     connecting: 'Bağlanıyor…', listening: 'Dinliyorum, konuşabilirsiniz',
     speaking: 'EvrAI konuşuyor (sözünü kesebilirsiniz)', working: 'Yapıyorum…', ended: 'Sesli sohbet bitti',

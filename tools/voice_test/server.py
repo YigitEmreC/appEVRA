@@ -17,8 +17,9 @@ What the fake EvrAI does (no real speech recognition):
     with a made-up voice (a hum) and a transcript;
   * speaking while it talks interrupts it, like Gemini;
   * typed text: "ışık" / "lamba" / "led" with "aç" or "kapat" switches the first light (a change the
-    app runs at once), "otomasyon" prepares a new automation (a card to approve), "sahne" starts a
-    scene, anything else is echoed back.
+    app runs at once), "kumanda" presses the power key (or the first key) of the first remote saved in
+    Kumandalar (also at once), "otomasyon" prepares a new automation (a card to approve), "sahne"
+    starts a scene, anything else is echoed back.
 Everything the app sends is printed (sizes and kinds, not the audio).
 """
 
@@ -162,6 +163,26 @@ class Conversation:
             log("result for the light:", r)
             if r and r.get("status") == "done":
                 self.talk(f"Tamamdır, {name} {'açıldı' if on else 'kapandı'}.")
+            elif r and r.get("status") == "failed":
+                self.talk(f"Olmadı: {r.get('detail', '')}")
+            else:
+                self.talk("Ekranda onayınızı bekliyor.")
+        elif "kumanda" in low:
+            # Like the Worker's propose_remote_key: a key of a remote saved in Kumandalar.
+            remote = next(iter((self.home or {}).get("remotes") or []), None)
+            keys = (remote or {}).get("keys") or []
+            if not keys:
+                self.talk("Kumandalar'da kayıtlı bir kumanda bulamadım.")
+                return
+            key = next((k for k in keys if k.get("k") == "power"), keys[0])
+            r = await self.change({
+                "id": f"p{int(time.time() * 1000) % 100000000:08x}", "kind": "press",
+                "title": f"{remote['name']}: '{key['label']}' tuşuna bas", "details": [], "danger": False, "editable": False,
+                "action": {"type": "remote_key", "remote": remote["id"], "key": key["k"], "times": 1},
+            })
+            log("result for the remote key:", r)
+            if r and r.get("status") == "done":
+                self.talk(f"Tamamdır, {remote['name']} için {key['label']} tuşuna bastım.")
             elif r and r.get("status") == "failed":
                 self.talk(f"Olmadı: {r.get('detail', '')}")
             else:
